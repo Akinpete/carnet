@@ -24,7 +24,8 @@ const SpeakingCheck = lazy(() => import("./routes/SpeakingCheck.tsx"));
 const Review = lazy(() => import("./routes/Review.tsx"));
 const Player = lazy(() => import("./session/Player.tsx"));
 const Extract = lazy(() => import("./routes/Extract.tsx"));
-const Journal = lazy(() => import("./routes/Placeholder.tsx").then((m) => ({ default: m.Journal })));
+const Journal = lazy(() => import("./journal/Journal.tsx"));
+const JournalEntries = lazy(() => import("./journal/Journal.tsx").then((m) => ({ default: m.JournalEntries })));
 const Grammar = lazy(() => import("./routes/Placeholder.tsx").then((m) => ({ default: m.Grammar })));
 
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -54,6 +55,8 @@ const router = createBrowserRouter([
       { index: true, element: <Capture /> },
       { path: "review", element: <Suspense><Review /></Suspense> },
       { path: "journal", element: <Suspense><Journal /></Suspense> },
+      { path: "journal/entries", element: <Suspense><JournalEntries /></Suspense> },
+      { path: "journal/:date", element: <Suspense><Journal /></Suspense> },
       { path: "grammar", element: <Suspense><Grammar /></Suspense> },
       { path: "settings", element: <Suspense><Settings /></Suspense> },
       { path: "settings/speaking", element: <Suspense><SpeakingCheck /></Suspense> },

@@ -29,3 +29,7 @@ jobs:
           fi
       - name: Build
         run: npm run build
+      - name: Install Chromium for browser checks
+        run: npx playwright install --with-deps chromium
+      - name: Browser checks (the journal's ruling)
+        run: npm run test:e2e

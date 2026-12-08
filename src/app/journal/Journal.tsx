@@ -1,0 +1,386 @@
+// The journal (FRONTEND.md, The journal editor; canvas Journal / JournalPhone).
+// A ruled page: the ruling is the page's background, ruled before anything is
+// written, and every row's line-height is the rule, so text sits on the lines.
+// No rich-text library: plain inputs styled to the rule.
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Link, useParams } from "react-router";
+import type { JournalLine } from "../../shared/types.ts";
+import { ApiError } from "../lib/api.ts";
+import { frenchLongDay, isoDay } from "../lib/dates.ts";
+import { ACCENT_ROW, typeAccents, useAddLine, useEditLine, useJournalDay, useJournalIndex, useUndoWord } from "../lib/journal.ts";
+import { useMe } from "../lib/session.ts";
+import { useSpeech } from "../lib/speech.ts";
+import s from "./Journal.module.css";
+
+type Mode = JournalLine["mode"];
+const MODES: { mode: Mode; label: string }[] = [
+  { mode: "attempt", label: "I attempt it" },
+  { mode: "hint", label: "Hint" },
+  { mode: "reveal", label: "Show me" },
+];
+
+/** On a phone the keyboard shrinks the visual viewport: size the page to what's left. */
+function useVisualViewport(ref: React.RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const vv = window.visualViewport;
+    const el = ref.current;
+    if (!vv || !el) return;
+    const fit = () => {
+      el.style.setProperty("--vvh", `${vv.height}px`);
+      el.style.setProperty("--vvt", `${vv.offsetTop}px`);
+    };
+    fit();
+    vv.addEventListener("resize", fit);
+    vv.addEventListener("scroll", fit);
+    return () => {
+      vv.removeEventListener("resize", fit);
+      vv.removeEventListener("scroll", fit);
+    };
+  }, [ref]);
+}
+
+export default function Journal() {
+  const { data: me } = useMe();
+  const params = useParams();
+  const today = isoDay(new Date(), me?.timezone);
+  const date = params.date ?? today;
+  const day = useJournalDay(date);
+  const [mode, setMode] = useState<Mode>("attempt");
+  const [frenchFocus, setFrenchFocus] = useState<HTMLInputElement | null>(null);
+  const shell = useRef<HTMLDivElement>(null);
+  useVisualViewport(shell);
+
+  const lines = day.data?.lines ?? [];
+  const fixes = lines.reduce((n, l) => n + (l.correction?.fixes.length ?? 0), 0);
+  const added = lines.reduce((n, l) => n + (l.correction?.added.filter((a) => a.isNew).length ?? 0), 0);
+
+  return (
+    <div className={s.journal} ref={shell}>
+      <Entries current={date} today={today} />
+      <div className={s.main}>
+        <header className={s.top}>
+          <Link to="/journal/entries" className={s.back}>
+            <svg width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+              <path d="M8.5 2.5 4 7l4.5 4.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            Entries
+          </Link>
+          <h1 className={s.title}>{frenchLongDay(date)}</h1>
+          <span className={s.saved} aria-live="polite">
+            {day.isFetching ? "" : "Saved"}
+          </span>
+        </header>
+        <div className={s.status}>
+          <span>
+            {lines.length} {lines.length === 1 ? "line" : "lines"} · {fixes} {fixes === 1 ? "fix" : "fixes"}
+          </span>
+          <ModeSwitch mode={mode} onChange={setMode} className={s.modesDesktop} />
+        </div>
+
+        <div className={s.scroll}>
+          <div className={s.page}>
+            <p className={s.dateRow}>{date.split("-").reverse().join(" · ")}</p>
+            {lines.map((line) => (
+              <LinePair key={line.id} line={line} date={date} onFrenchFocus={setFrenchFocus} />
+            ))}
+            <Composer date={date} mode={mode} onFrenchFocus={setFrenchFocus} />
+            {/* Ruled to the bottom: empty rows are paper, not a form. */}
+            {Array.from({ length: 8 }, (_, i) => (
+              <p key={i} className={s.blank} aria-hidden="true">
+                &nbsp;
+              </p>
+            ))}
+          </div>
+        </div>
+
+        <footer className={s.foot}>
+          {lines.length} {lines.length === 1 ? "line" : "lines"} · {fixes} {fixes === 1 ? "correction" : "corrections"} · {added}{" "}
+          {added === 1 ? "word" : "words"} added to the pool
+        </footer>
+
+        <div className={s.dock}>
+          {frenchFocus ? <AccentRow target={frenchFocus} /> : null}
+          <div className={s.dockRow}>
+            <ModeSwitch mode={mode} onChange={setMode} className={s.modesPhone} pills />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ModeSwitch({ mode, onChange, className, pills }: { mode: Mode; onChange: (m: Mode) => void; className?: string; pills?: boolean }) {
+  return (
+    <div role="group" aria-label="How the French line is produced" className={`${pills ? s.pills : s.segments} ${className ?? ""}`}>
+      {MODES.map((m) => (
+        <button key={m.mode} type="button" aria-pressed={mode === m.mode} className={pills ? s.pill : s.segment} onClick={() => onChange(m.mode)}>
+          {m.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** The days written, newest first: a column on desktop, its own screen on a phone. */
+function Entries({ current, today }: { current?: string; today: string }) {
+  const index = useJournalIndex();
+  const days = index.data ?? [];
+  const list = days.some((d) => d.date === today) ? days : [{ date: today, lines: 0, fixes: 0 }, ...days];
+  return (
+    <nav className={s.entries} aria-label="Journal entries">
+      <p className={s.entriesLabel}>Entries</p>
+      {list.map((d) => (
+        <Link key={d.date} to={d.date === today ? "/journal" : `/journal/${d.date}`} className={s.entry} aria-current={d.date === current ? "page" : undefined}>
+          <span>{d.date === today ? "Today" : frenchLongDay(d.date)}</span>
+          <span className={d.fixes > 0 ? s.entryFixes : s.entryCount}>{d.lines}</span>
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+/** The phone's entry list: the journal tab's other screen. */
+export function JournalEntries() {
+  const { data: me } = useMe();
+  const today = isoDay(new Date(), me?.timezone);
+  return (
+    <div className={s.entriesScreen}>
+      <h1 className={s.entriesTitle}>Journal</h1>
+      <Link to="/journal" className={s.newEntry}>
+        Write today's page
+      </Link>
+      <Entries today={today} />
+    </div>
+  );
+}
+
+/** The French as corrected: their words, the wrong ones struck through, the right ones beside them. */
+function Corrected({ attempt, fixes }: { attempt: string; fixes: { wrong: string; right: string }[] }) {
+  const out: ReactNode[] = [];
+  let cursor = 0;
+  const lower = attempt.toLowerCase();
+  fixes.forEach((f, i) => {
+    const at = lower.indexOf(f.wrong.toLowerCase(), cursor);
+    if (at === -1) return;
+    out.push(attempt.slice(cursor, at));
+    out.push(<del key={`d${i}`}>{attempt.slice(at, at + f.wrong.length)}</del>, " ", <strong key={`s${i}`}>{f.right}</strong>);
+    cursor = at + f.wrong.length;
+  });
+  out.push(attempt.slice(cursor));
+  return <>{out}</>;
+}
+
+function LinePair({ line, date, onFrenchFocus }: { line: JournalLine; date: string; onFrenchFocus: (el: HTMLInputElement | null) => void }) {
+  const undo = useUndoWord(date);
+  const edit = useEditLine(date);
+  const c = line.correction;
+  const awaitingAttempt = line.mode === "hint" && line.french === null;
+  const fixed = !!c && c.fixes.length > 0;
+
+  return (
+    <div className={s.pair}>
+      <p className={s.en}>{line.english}</p>
+      {line.hint ? <p className={s.hint}>Hint: {line.hint}</p> : null}
+      {awaitingAttempt ? (
+        <FrenchInput
+          id={`fr-${line.id}`}
+          busy={edit.isPending}
+          error={edit.error}
+          onFocus={onFrenchFocus}
+          onSubmit={(attempt) => edit.mutate({ id: line.id, attempt })}
+        />
+      ) : line.french ? (
+        <p className={`${s.fr} ${fixed ? "" : s.frRight}`} lang="fr">
+          {fixed && line.attempt ? <Corrected attempt={line.attempt} fixes={c.fixes} /> : line.french}
+        </p>
+      ) : null}
+      {c?.explanation ? <p className={s.why}>{c.explanation}</p> : null}
+      {!awaitingAttempt ? (
+        <p className={s.note}>
+          {line.mode === "reveal" ? "Shown" : fixed ? `${c.fixes.length} ${c.fixes.length === 1 ? "fix" : "fixes"}` : "Yours · nothing to fix"}
+          {c?.added.map((a) => (
+            <span key={a.wordId}>
+              {" · "}
+              {a.isNew ? "Added to your pool: " : "Back tomorrow: "}
+              <span lang="fr">{a.lemma}</span>
+              {a.isNew ? (
+                <button type="button" className={s.undo} onClick={() => undo.mutate({ id: line.id, wordId: a.wordId })} disabled={undo.isPending}>
+                  undo
+                </button>
+              ) : null}
+            </span>
+          ))}
+        </p>
+      ) : null}
+      {undo.error ? <p className={s.error}>{undo.error.message}</p> : null}
+    </div>
+  );
+}
+
+function FrenchInput({
+  id,
+  busy,
+  error,
+  onFocus,
+  onSubmit,
+  autoFocus,
+}: {
+  id: string;
+  busy: boolean;
+  error: Error | null;
+  onFocus: (el: HTMLInputElement | null) => void;
+  onSubmit: (french: string) => void;
+  autoFocus?: boolean;
+}) {
+  const [text, setText] = useState("");
+  const ref = useRef<HTMLInputElement>(null);
+  const speech = useSpeech();
+  useEffect(() => {
+    if (speech.state === "done") setText((t) => (t ? `${t} ${speech.text}` : speech.text));
+  }, [speech.state, speech.text]);
+  const send = () => {
+    const french = typeAccents(text).trim();
+    if (french && !busy) onSubmit(french);
+  };
+  return (
+    <>
+      <div className={s.frRow}>
+        <label htmlFor={id} className="visually-hidden">
+          Your French
+        </label>
+        <input
+          id={id}
+          ref={ref}
+          className={s.frInput}
+          lang="fr"
+          autoFocus={autoFocus}
+          autoComplete="off"
+          autoCapitalize="sentences"
+          spellCheck={false}
+          enterKeyHint="send"
+          placeholder={speech.state === "listening" ? "Listening…" : "Your French"}
+          value={text}
+          readOnly={busy}
+          onChange={(e) => setText(e.target.value)}
+          onFocus={() => onFocus(ref.current)}
+          onBlur={() => setText((t) => typeAccents(t))}
+          onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              send();
+            }
+          }}
+        />
+        {speech.path !== "none" ? (
+          <button
+            type="button"
+            className={`${s.dictate} ${speech.state === "listening" ? s.dictateOn : ""}`}
+            aria-label={speech.state === "listening" ? "Stop dictating" : "Dictate this line"}
+            aria-pressed={speech.state === "listening"}
+            onClick={() => (speech.state === "listening" ? speech.stop() : speech.start())}
+          >
+            <svg width="15" height="19" viewBox="0 0 16 20" fill="none" aria-hidden="true">
+              <rect x="5" y="1" width="6" height="10" rx="3" stroke="currentColor" strokeWidth="1.6" />
+              <path d="M1.5 9a6.5 6.5 0 0 0 13 0M8 15.5V19" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+            </svg>
+          </button>
+        ) : null}
+      </div>
+      {busy ? <p className={s.note}>Checking…</p> : null}
+      {speech.state === "transcribing" ? <p className={s.note}>Transcribing…</p> : null}
+      {error && !busy ? <p className={s.error}>{error instanceof ApiError ? error.message : "Couldn't check that line. Try again."}</p> : null}
+      {speech.error ? <p className={s.error}>{speech.error}</p> : null}
+    </>
+  );
+}
+
+/** The next line: English first, then the French (attempt), a hint, or nothing (reveal). */
+function Composer({ date, mode, onFrenchFocus }: { date: string; mode: Mode; onFrenchFocus: (el: HTMLInputElement | null) => void }) {
+  const add = useAddLine(date);
+  const [english, setEnglish] = useState("");
+  const [step, setStep] = useState<"english" | "french">("english");
+  const englishRef = useRef<HTMLInputElement>(null);
+
+  const reset = () => {
+    setEnglish("");
+    setStep("english");
+    requestAnimationFrame(() => englishRef.current?.focus());
+  };
+
+  const commitEnglish = () => {
+    const text = english.trim();
+    if (!text || add.isPending) return;
+    if (mode === "attempt") return setStep("french");
+    // Hint and reveal go to Carnet straight away; a hint's attempt is typed under it.
+    add.mutate({ english: text, mode }, { onSuccess: reset });
+  };
+
+  return (
+    <div className={s.pair}>
+      <label htmlFor="en-next" className="visually-hidden">
+        Your next line, in English
+      </label>
+      <input
+        id="en-next"
+        ref={englishRef}
+        className={s.enInput}
+        autoComplete="off"
+        enterKeyHint={mode === "attempt" ? "next" : "send"}
+        placeholder={mode === "reveal" ? "A line in English, then Enter to see it in French" : "A line in English, then Enter"}
+        value={english}
+        readOnly={step === "french" || add.isPending}
+        onChange={(e) => setEnglish(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            commitEnglish();
+          }
+        }}
+      />
+      {step === "french" ? (
+        <FrenchInput
+          id="fr-next"
+          autoFocus
+          busy={add.isPending}
+          error={add.error}
+          onFocus={onFrenchFocus}
+          onSubmit={(attempt) => add.mutate({ english: english.trim(), mode: "attempt", attempt }, { onSuccess: reset })}
+        />
+      ) : add.isPending ? (
+        <p className={s.note}>{mode === "hint" ? "Finding a hint…" : "Translating…"}</p>
+      ) : add.error ? (
+        <p className={s.error}>{add.error instanceof ApiError ? add.error.message : "Couldn't do that. Try again."}</p>
+      ) : null}
+    </div>
+  );
+}
+
+/** Accents a touch keyboard doesn't offer, inserted where the caret is. */
+function AccentRow({ target }: { target: HTMLInputElement }) {
+  const insert = (ch: string) => {
+    const start = target.selectionStart ?? target.value.length;
+    const end = target.selectionEnd ?? start;
+    // Set through the native setter so React's onChange sees the new value.
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    setter?.call(target, target.value.slice(0, start) + ch + target.value.slice(end));
+    target.dispatchEvent(new Event("input", { bubbles: true }));
+    target.setSelectionRange(start + ch.length, start + ch.length);
+  };
+  return (
+    <div className={s.accents} role="toolbar" aria-label="Accents">
+      {ACCENT_ROW.map((ch) => (
+        <button
+          key={ch}
+          type="button"
+          className={s.accent}
+          // Keep the focus (and the keyboard) on the French line.
+          onPointerDown={(e) => e.preventDefault()}
+          onClick={() => insert(ch)}
+          lang="fr"
+        >
+          {ch}
+        </button>
+      ))}
+    </div>
+  );
+}

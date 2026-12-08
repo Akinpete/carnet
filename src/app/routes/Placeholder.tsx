@@ -15,5 +15,4 @@ export function Placeholder({ title, line }: { title: string; line: string }) {
   );
 }
 
-export const Journal = () => <Placeholder title="Journal" line="The ruled journal is still being built." />;
 export const Grammar = () => <Placeholder title="Grammar" line="The grammar stages are still being built." />;

@@ -17,3 +17,7 @@ dev-dist/
 !.env.example
 *.log
 .DS_Store
+
+# Playwright output
+/test-results/
+/playwright-report/

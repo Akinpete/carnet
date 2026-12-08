@@ -1,0 +1,502 @@
+/*
+ * The journal (canvas Journal.dc.html / JournalPhone.dc.html).
+ * THE RULE: every row inside .page is exactly --rule tall (line-height), with
+ * no vertical margin or padding, so text sits on the ruling all the way down.
+ * One element that breaks this drifts everything below it off the lines.
+ * tests/journal-ruling.spec.ts checks it in a real browser.
+ */
+.journal {
+  --rule: 36px;
+  --margin: 64px;
+  --indent: 88px;
+  --fr-indent: 30px;
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  min-height: 100dvh;
+  background: var(--paper-journal);
+}
+
+.main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--line-soft);
+}
+
+/* ---------- Header ---------- */
+.top {
+  padding: 18px 40px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.back {
+  display: none;
+  min-height: var(--touch);
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  color: var(--ink-muted);
+  text-decoration: none;
+}
+
+.title {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 23px;
+  line-height: 1.2;
+}
+
+.saved {
+  min-width: 56px;
+  text-align: right;
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+
+.status {
+  padding: 8px 40px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  border-bottom: 1px solid var(--line-soft);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.segments {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 4px;
+  background: var(--paper-tint);
+}
+
+/* The spec's 44px touch target wins over the canvas's 36px toggle. */
+.segment {
+  min-height: var(--touch);
+  padding: 0 14px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  font-family: var(--font-ui);
+  font-size: 13px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+
+.segment[aria-pressed="true"] {
+  background: var(--paper-journal);
+  box-shadow: 0 1px 2px rgba(17, 17, 16, 0.1);
+  font-weight: 500;
+  color: var(--ink);
+}
+
+/* ---------- The ruled page ---------- */
+.scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.page {
+  min-height: 100%;
+  padding: 0 48px 0 var(--indent);
+  background-color: var(--paper-journal);
+  background-image:
+    linear-gradient(
+      to right,
+      transparent calc(var(--margin) - 1px),
+      var(--margin-rule) calc(var(--margin) - 1px),
+      var(--margin-rule) var(--margin),
+      transparent var(--margin)
+    ),
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0,
+      transparent calc(var(--rule) - 1px),
+      var(--rule-color) calc(var(--rule) - 1px),
+      var(--rule-color) var(--rule)
+    );
+  background-size:
+    100% var(--rule),
+    100% var(--rule);
+  background-attachment: local;
+}
+
+/* Every row is one rule: no margins, no vertical padding, line-height = rule. */
+.page * {
+  margin: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  line-height: var(--rule);
+}
+
+.pair {
+  display: block;
+}
+
+.dateRow,
+.note {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.note {
+  padding-left: var(--fr-indent);
+}
+
+.en,
+.enInput {
+  font-family: var(--font-display);
+  font-size: 25px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.fr,
+.frInput {
+  padding-left: var(--fr-indent);
+  font-family: var(--font-ui);
+  font-size: 18px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.frRight {
+  color: var(--accent);
+}
+
+.fr del {
+  color: var(--strike);
+  text-decoration-thickness: 1px;
+}
+
+.fr strong {
+  font-weight: 500;
+  color: var(--accent);
+}
+
+.why,
+.hint {
+  padding-left: var(--fr-indent);
+  font-size: 14px;
+  color: var(--amber);
+}
+
+.error {
+  padding-left: var(--fr-indent);
+  font-size: 14px;
+  color: var(--amber);
+}
+
+.blank {
+  height: var(--rule);
+}
+
+/* Inputs styled to the rule: no box, no padding, exactly one row tall. */
+.enInput,
+.frInput {
+  display: block;
+  width: 100%;
+  height: var(--rule);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  outline: none;
+}
+
+.enInput::placeholder,
+.frInput::placeholder {
+  color: var(--ink-faint);
+  opacity: 0.7;
+}
+
+.enInput:focus-visible,
+.frInput:focus-visible {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.frRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.frRow .frInput {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.dictate {
+  flex: 0 0 auto;
+  width: var(--rule);
+  height: var(--rule);
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.dictateOn {
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.undo {
+  margin-left: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: var(--accent);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* ---------- Footer, dock, accents ---------- */
+.foot {
+  padding: 11px 40px;
+  border-top: 1px solid var(--line-soft);
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+
+.dock {
+  border-top: 1px solid var(--line-soft);
+  background: var(--paper-journal);
+}
+
+.dock:empty {
+  display: none;
+}
+
+.dockRow {
+  padding: 10px 14px;
+  display: none;
+}
+
+.pills {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+}
+
+.pill {
+  flex: 0 0 auto;
+  min-height: var(--touch);
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--paper-journal);
+  font-size: 14px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.pill[aria-pressed="true"] {
+  border-color: var(--accent);
+  font-weight: 500;
+  color: var(--accent);
+}
+
+.accents {
+  display: flex;
+  gap: 4px;
+  padding: 6px 10px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.accent {
+  flex: 0 0 auto;
+  min-width: var(--touch);
+  min-height: var(--touch);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--paper-raised);
+  font-size: 18px;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+/* ---------- Entries ---------- */
+.entries {
+  padding: 22px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.entriesLabel {
+  padding: 0 10px 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.entry {
+  min-height: var(--touch);
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-radius: 4px;
+  font-size: 15px;
+  color: var(--ink-2);
+  text-decoration: none;
+}
+
+.entry[aria-current="page"] {
+  background: var(--paper-tint);
+  color: var(--ink);
+}
+
+.entryCount,
+.entryFixes {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--ink-faint);
+}
+
+.entryFixes {
+  color: var(--amber);
+}
+
+.entriesScreen {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: calc(env(safe-area-inset-top) + 28px) var(--gutter) 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.entriesTitle {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 25px;
+}
+
+.newEntry {
+  min-height: 46px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  background: var(--ink);
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--paper);
+  text-decoration: none;
+}
+
+.entriesScreen .entries {
+  padding: 0;
+}
+
+.modesPhone {
+  display: none;
+}
+
+/* ---------- Phone: full screen, sized against the keyboard ---------- */
+@media (max-width: 899px) {
+  .journal {
+    --rule: 34px;
+    --margin: 40px;
+    --indent: 56px;
+    --fr-indent: 18px;
+    position: fixed;
+    top: var(--vvt, 0px);
+    left: 0;
+    right: 0;
+    height: var(--vvh, 100dvh);
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .journal > .entries,
+  .modesDesktop,
+  .foot {
+    display: none;
+  }
+
+  .main {
+    flex: 1 1 auto;
+    min-height: 0;
+    border-left: 0;
+  }
+
+  .top {
+    padding: calc(env(safe-area-inset-top) + 8px) 20px 8px;
+  }
+
+  .back {
+    display: flex;
+  }
+
+  .title {
+    font-size: 20px;
+  }
+
+  .status {
+    padding: 8px 20px 10px;
+  }
+
+  .page {
+    padding-right: 18px;
+  }
+
+  .en,
+  .enInput {
+    font-size: 21px;
+  }
+
+  .fr,
+  .frInput {
+    font-size: 16px;
+  }
+
+  .why,
+  .hint,
+  .error {
+    font-size: 13px;
+  }
+
+  .dockRow,
+  .modesPhone {
+    display: flex;
+  }
+
+  .dock {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+
+/* Desktop: the dock only appears for the accent row. */
+@media (min-width: 900px) {
+  .dock:not(:has(.accents)) {
+    display: none;
+  }
+}
