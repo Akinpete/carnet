@@ -115,7 +115,7 @@ function Session() {
     if (!card) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== " " || (e.target instanceof HTMLElement && e.target.closest("input, textarea, button"))) return;
-      if (card.type === "recall" && !shown) return; // the French is the answer
+      if ((card.type === "recall" || card.type === "fill") && !shown) return; // the French is the answer
       e.preventDefault();
       void sound.play(card.wordId);
     };
@@ -190,7 +190,7 @@ function Session() {
     );
 
     // A clean pass moves on by itself, unless there's a note worth reading.
-    if (local.correct && !local.accentSlip && !card.usageNote) {
+    if (local.correct && !local.accentSlip && !local.formSlip && !card.usageNote) {
       advanceTimer.current = setTimeout(advance, PASS_ADVANCE_MS);
     }
   };
@@ -283,6 +283,8 @@ function Session() {
           <RecognitionView key={card.wordId} card={card} shown={shown} onAnswer={submit} onContinue={advance} autoBlocked={autoBlocked} />
         ) : card.type === "recall" ? (
           <RecallView key={card.wordId} card={card} shown={shown} onAnswer={submit} onContinue={advance} />
+        ) : card.type === "fill" ? (
+          <FillView key={card.wordId} card={card} shown={shown} onAnswer={submit} onContinue={advance} />
         ) : card.type === "contrast" ? (
           <ContrastView key={card.wordId} card={card} shown={shown} onAnswer={submit} onContinue={advance} />
         ) : card.type === "production" || card.type === "inflection" ? (
@@ -335,7 +337,7 @@ type ViewProps<C extends Card> = {
 
 function Verdict({ shown, note, onContinue }: { shown: Shown; note: string | null; onContinue: () => void }) {
   const ref = useRef<HTMLButtonElement>(null);
-  const waits = !shown.correct || shown.accentSlip || !!note;
+  const waits = !shown.correct || shown.accentSlip || !!shown.formSlip || !!note;
   useEffect(() => {
     if (waits) ref.current?.focus();
   }, [waits]);
@@ -343,7 +345,9 @@ function Verdict({ shown, note, onContinue }: { shown: Shown; note: string | nul
     <div className={s.verdict} role="status">
       <p className={shown.correct ? s.right : s.wrong}>
         {shown.correct ? <CheckIcon /> : <CrossIcon />}
-        {shown.correct
+        {shown.correct && shown.formSlip
+          ? <span>Right word. Here it's <strong lang="fr">{shown.expected}</strong>.</span>
+          : shown.correct
           ? shown.accentSlip
             ? <span>Right. Watch the accents: <strong lang="fr">{shown.expected}</strong></span>
             : <span>Right.</span>
@@ -466,6 +470,65 @@ function RecallView({ card, shown, onAnswer, onContinue }: ViewProps<Extract<Car
             </Button>
           ) : null}
         </form>
+        {shown ? <Verdict shown={shown} note={card.usageNote ?? null} onContinue={onContinue} /> : null}
+      </section>
+      {!shown ? (
+        <Button variant="quiet" className={s.dontKnow} onClick={() => onAnswer({ dontKnow: true })}>
+          I don't know this one
+        </Button>
+      ) : null}
+    </>
+  );
+}
+
+/** Rung 3, the other way round: the learner's own sentence with the word missing. */
+function FillView({ card, shown, onAnswer, onContinue }: ViewProps<Extract<Card, { type: "fill" }>>) {
+  const [text, setText] = useState("");
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (text.trim()) onAnswer({ text });
+  };
+  return (
+    <>
+      <section className={s.card} aria-label="Fill-the-gap card">
+        <div className={s.cardHead}>
+          <span className={s.monoSmall}>{posLabel(card.pos, card.gender)}</span>
+          <span className={s.monoSmall}>Rung 3 · Fill the gap</span>
+        </div>
+        <blockquote className={s.sentence} lang="fr">
+          « {card.before}
+          <span className={s.gap}>{shown ? card.answer : "___"}</span>
+          {card.after} »
+        </blockquote>
+        {card.source === "example" ? <p className={s.monoSmall}>An example sentence</p> : null}
+        <p className={s.gloss}>The missing word means: {card.translation}</p>
+        <hr className={s.rule} />
+        <form className={s.recallForm} onSubmit={submit}>
+          <label htmlFor="gap" className="visually-hidden">
+            The missing word
+          </label>
+          <input
+            id="gap"
+            className={s.recallInput}
+            lang="fr"
+            autoFocus
+            autoComplete="off"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            enterKeyHint="go"
+            placeholder="The missing word, as it fits"
+            value={text}
+            readOnly={!!shown}
+            onChange={(e) => setText(e.target.value)}
+          />
+          {!shown ? (
+            <Button type="submit" variant="primary" block disabled={!text.trim()}>
+              Check
+            </Button>
+          ) : null}
+        </form>
+        {shown ? <ListenButton wordId={card.wordId} label={`Hear ${card.lemma}`} /> : null}
         {shown ? <Verdict shown={shown} note={card.usageNote ?? null} onContinue={onContinue} /> : null}
       </section>
       {!shown ? (

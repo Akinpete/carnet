@@ -28,6 +28,22 @@ export type RecallCard = CardBase & {
   answer: string; // the French lemma
 };
 
+/** Rung 3, the other way round: the sentence with the word missing — type it, in its form. */
+export type FillCard = CardBase & {
+  rung: 3;
+  type: "fill";
+  prompt: string; // the sentence with "___" for the word
+  /** The sentence around the gap. */
+  before: string;
+  after: string;
+  /** The word as the sentence needs it ("retrouvé"). */
+  answer: string;
+  lemma: string;
+  /** The hint: what the missing word means. */
+  translation: string;
+  source: "dump" | "example";
+};
+
 /** Rung 3: here is the word in a sentence you met it in — what does it mean here? */
 export type ComprehensionCard = CardBase & {
   rung: 3;
@@ -91,7 +107,7 @@ export type ContrastCard = CardBase & {
   items: { fr: string; en: string; choices: [string, string]; answerIndex: 0 | 1 }[];
 };
 
-export type Card = RecognitionCard | RecallCard | ComprehensionCard | ProductionCard | InflectionCard | ContrastCard;
+export type Card = RecognitionCard | RecallCard | ComprehensionCard | FillCard | ProductionCard | InflectionCard | ContrastCard;
 
 /** Cards answered by speaking (with "Type it instead" always beside it). */
 export const isSpeaking = (card: Card): card is ProductionCard | InflectionCard =>
@@ -101,10 +117,10 @@ export const isSpeaking = (card: Card): card is ProductionCard | InflectionCard 
 export const constraintKey = (tense: Tense, person: Person) => `${tense}|${person}`;
 
 /** The cards the device can grade by itself. */
-export type LocalCard = RecognitionCard | RecallCard | ContrastCard;
+export type LocalCard = RecognitionCard | RecallCard | ContrastCard | FillCard;
 
 export const isLocal = (card: Card): card is LocalCard =>
-  card.type === "recognition" || card.type === "recall" || card.type === "contrast";
+  card.type === "recognition" || card.type === "recall" || card.type === "contrast" || card.type === "fill";
 
 /** A contrast card's two picks travel as one number: first + 2 × second. */
 export const contrastChoice = (first: number, second: number) => first + 2 * second;
@@ -120,6 +136,8 @@ export type LocalResult = {
   expected: string;
   /** Right apart from accents: still correct, but show the spelling. */
   accentSlip: boolean;
+  /** Fill the gap: the right word, but not in the form the sentence needs. Passes, holds the rung. */
+  formSlip?: boolean;
 };
 
 const ARTICLE = /^(le|la|les|l'|un|une|des)\s*/;
@@ -141,6 +159,19 @@ export function stripAccents(text: string): string {
 }
 
 export function gradeLocally(card: LocalCard, answer: LocalAnswer): LocalResult {
+  if (card.type === "fill") {
+    if (!("text" in answer)) return { correct: false, expected: card.answer, accentSlip: false };
+    const given = normalise(answer.text);
+    const target = normalise(card.answer);
+    if (!given) return { correct: false, expected: card.answer, accentSlip: false };
+    if (given === target) return { correct: true, expected: card.answer, accentSlip: false };
+    if (stripAccents(given) === stripAccents(target)) return { correct: true, expected: card.answer, accentSlip: true };
+    // The dictionary form ("retrouver" for "retrouvé"): the word is there, the form isn't.
+    const lemma = normalise(card.lemma).replace(/^(se |s')/, "");
+    const bare = given.replace(/^(se |s')/, "");
+    if (bare === lemma || stripAccents(bare) === stripAccents(lemma)) return { correct: true, expected: card.answer, accentSlip: false, formSlip: true };
+    return { correct: false, expected: card.answer, accentSlip: false };
+  }
   if (card.type === "contrast") {
     const [a, b] = card.items;
     const expected = card.items.map((i) => i.choices[i.answerIndex]).join(" · ");

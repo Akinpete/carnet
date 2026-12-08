@@ -208,6 +208,7 @@ export const sessionRoutes = new Hono<AppEnv>()
     let correct: boolean;
     let expected: string;
     let accentSlip = false;
+    let formSlip = false;
     let judged: Judgement | null = null;
 
     if (isLocal(card)) {
@@ -215,8 +216,18 @@ export const sessionRoutes = new Hono<AppEnv>()
       const result = gradeLocally(card, answer);
       // A contrast card follows a mistake the word was already demoted for: a pass
       // holds the rung, a miss is a lapse, never a second drop.
-      grade = card.type === "contrast" ? (result.correct ? 2 : 1) : result.correct ? 3 : 0;
+      grade =
+        card.type === "contrast"
+          ? result.correct
+            ? 2
+            : 1
+          : result.formSlip
+            ? 2 // the right word in the wrong form: a pass that holds the rung
+            : result.correct
+              ? 3
+              : 0;
       ({ correct, expected, accentSlip } = result);
+      formSlip = result.formSlip ?? false;
     } else if (body.skipped) {
       // Skipped, not forgotten (on a train, say): a lapse that holds the rung, back tomorrow.
       judged = { grade: 1, correct: false, close: false, errorKind: null, meaning: isSpeaking(card) ? card.translation : "", explanation: null };
@@ -305,6 +316,7 @@ export const sessionRoutes = new Hono<AppEnv>()
       correct,
       expected,
       accentSlip,
+      ...(formSlip ? { formSlip: true } : {}),
       next: practice
         ? { rung: state.rung, intervalDays: state.intervalDays, dueOn: state.dueOn }
         : { rung: next.rung, intervalDays: next.intervalDays, dueOn },

@@ -17,6 +17,7 @@ export const MAX_NEW = 5;
 const columns = {
   wordId: userWords.wordId,
   rung: userWords.rung,
+  reps: userWords.reps,
   dueOn: userWords.dueOn,
   isLeech: userWords.isLeech,
   lapses: userWords.lapses,
@@ -277,6 +278,16 @@ export async function chooseConstraints(
   return chosen;
 }
 
+/** The sentence around the word, matched as written (case and accents aside), or null if it isn't there. */
+export function splitAtForm(sentence: string, form: string): { before: string; after: string; answer: string } | null {
+  const fold = (t: string) => t.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
+  const at = fold(sentence).indexOf(fold(form.trim()));
+  // Folding must not move characters, or the cut lands in the wrong place.
+  if (at === -1 || fold(sentence).length !== sentence.length || !form.trim()) return null;
+  const end = at + form.trim().length;
+  return { before: sentence.slice(0, at), after: sentence.slice(end), answer: sentence.slice(at, end) };
+}
+
 /** One card per word, at the word's rung (capped at the highest card type built). */
 export function buildCards(
   selected: SelectedWord[],
@@ -302,6 +313,20 @@ export function buildCards(
     }
     if (rung >= 4) {
       return { ...base, rung: 4, type: "production", prompt: w.lemma, lemma: w.lemma, translation: w.translation };
+    }
+    // Rung 3 alternates by review count: the meaning, then the gap, when the word shows in the sentence.
+    const gap = rung === 3 && sentence?.form && w.reps % 2 === 1 ? splitAtForm(sentence.fr, sentence.form) : null;
+    if (gap && sentence) {
+      return {
+        ...base,
+        rung: 3,
+        type: "fill",
+        prompt: `${gap.before}___${gap.after}`,
+        ...gap,
+        lemma: w.lemma,
+        translation: w.translation,
+        source: sentence.source,
+      };
     }
     if (rung >= 3 && sentence) {
       return { ...base, rung: 3, type: "comprehension", prompt: sentence.fr, form: sentence.form, lemma: w.lemma, source: sentence.source };

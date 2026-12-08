@@ -94,6 +94,8 @@ export type AnswerResult = {
   /** The right answer: the word (recall), the meaning (recognition, comprehension). */
   expected: string;
   accentSlip: boolean;
+  /** Fill the gap: the right word, not in the sentence's form. */
+  formSlip?: boolean;
   next: { rung: number; intervalDays: number; dueOn: string };
   /** Practice: graded, but the word's schedule didn't move. */
   practice?: true;
