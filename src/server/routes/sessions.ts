@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { reviews, SESSION_SLOTS, sessionsGenerated, SLOTS, userWords, users, words } from "../../db/schema.sqlite.ts";
-import { gradeLocally, isLocal, isSpeaking, MAX_RUNG, type LocalAnswer } from "../../shared/cards.ts";
+import { constraintKey, gradeLocally, isLocal, isSpeaking, MAX_RUNG, type LocalAnswer } from "../../shared/cards.ts";
 import type { AnswerResult, SessionSlot, SessionView, TodayView } from "../../shared/types.ts";
 import type { Ctx } from "../ctx.ts";
 import type { AppEnv } from "../env.ts";
@@ -16,6 +16,7 @@ import { gradeComprehension, gradeProduction, type Judgement } from "../services
 import { schedule, type Grade, type Rung } from "../services/scheduler.ts";
 import {
   buildCards,
+  chooseConstraints,
   countPracticeWords,
   ensureExamples,
   selectPracticeWords,
@@ -129,7 +130,8 @@ export const sessionRoutes = new Hono<AppEnv>()
 
     if (slot === "practice") {
       // Each practice round is fresh: the day's practice row is replaced, its reviews stay (append-only).
-      const cards = buildCards(await ensureExamples(ctx, await selectPracticeWords(ctx.db, user.id, today)));
+      const practiceWords = await ensureExamples(ctx, await selectPracticeWords(ctx.db, user.id, today));
+      const cards = buildCards(practiceWords, Math.random, await chooseConstraints(ctx.db, user.id, practiceWords));
       if (cards.length === 0) {
         throw new AppError(409, "nothing_to_practise", "Nothing to practise yet. Words you've reviewed come back here until they're due.");
       }
@@ -149,7 +151,8 @@ export const sessionRoutes = new Hono<AppEnv>()
         if (SLOTS.indexOf(slot) !== sessions.length || sessions.some((x) => !x.done)) {
           throw new AppError(409, "session_out_of_order", "Finish the session you've started first.");
         }
-        const cards = buildCards(await ensureExamples(ctx, await selectSessionWords(ctx.db, user.id, today)));
+        const due = await ensureExamples(ctx, await selectSessionWords(ctx.db, user.id, today));
+        const cards = buildCards(due, Math.random, await chooseConstraints(ctx.db, user.id, due));
         if (cards.length === 0) {
           throw new AppError(409, "nothing_due", "Nothing is due right now. Add some words, or practise the ones you have.");
         }
@@ -208,7 +211,7 @@ export const sessionRoutes = new Hono<AppEnv>()
       ({ correct, expected, accentSlip } = result);
     } else if (body.skipped) {
       // Skipped, not forgotten (on a train, say): a lapse that holds the rung, back tomorrow.
-      judged = { grade: 1, correct: false, close: false, errorKind: null, meaning: card.type === "production" ? card.translation : "", explanation: null };
+      judged = { grade: 1, correct: false, close: false, errorKind: null, meaning: isSpeaking(card) ? card.translation : "", explanation: null };
       ({ grade, correct } = judged);
       expected = judged.meaning;
     } else {
@@ -223,7 +226,7 @@ export const sessionRoutes = new Hono<AppEnv>()
         const ai = { ...ctx, ai: ctx.ai };
         try {
           judged =
-            card.type === "production"
+            card.type === "production" || card.type === "inflection"
               ? await gradeProduction(ai, card, given)
               : await gradeComprehension(ai, card, translation, given);
         } catch (err) {
@@ -267,6 +270,7 @@ export const sessionRoutes = new Hono<AppEnv>()
         answerText,
         edited: body.mode === "spoken" && body.edited === true,
         answerMode: isSpeaking(card) ? (body.skipped ? "skipped" : (body.mode ?? "typed")) : null,
+        askedFor: card.type === "inflection" ? constraintKey(card.tense, card.person) : null,
         latencyMs: body.latencyMs ?? null,
         createdAt: Date.now(),
       }),

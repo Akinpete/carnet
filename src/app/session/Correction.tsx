@@ -10,7 +10,7 @@ import s from "./Player.module.css";
 import { ListenButton } from "./sound.tsx";
 
 type Props = {
-  card: Extract<Card, { type: "comprehension" | "production" }>;
+  card: Extract<Card, { type: "comprehension" | "production" | "inflection" }>;
   answer: string;
   result: AnswerResult;
   sessionId: string;
@@ -25,7 +25,7 @@ export function Correction({ card, answer, result, sessionId, progress, onContin
 
   const j = result.judged;
   const passed = result.correct; // a note or a "nearly": it counts, with something to learn
-  const production = card.type === "production";
+  const production = card.type === "production" || card.type === "inflection";
   const rungFrom = card.rung;
   const rungTo = result.next.rung;
 

@@ -2,11 +2,11 @@
 // (rungs 1–3); the model-generated, balanced session arrives with M3. Rung 3
 // shows the sentence the learner met the word in, or, failing that, a short
 // example generated once and kept on the shared word.
-import { and, asc, desc, eq, gt, inArray, isNull, lte, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, isNull, lte, or } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { z } from "zod";
-import { dumpCandidates, userWords, words } from "../../db/schema.sqlite.ts";
-import { MAX_RUNG, type Card } from "../../shared/cards.ts";
+import { dumpCandidates, reviews, userWords, words } from "../../db/schema.sqlite.ts";
+import { constraintKey, MAX_RUNG, PERSONS, TENSES, type Card, type Person, type Tense } from "../../shared/cards.ts";
 import type { Ctx, Db } from "../ctx.ts";
 import { orNull } from "./enrich.ts";
 
@@ -165,8 +165,46 @@ export async function ensureExamples(ctx: Ctx, selected: SelectedWord[]): Promis
   return selected.map((w) => (byId.has(w.wordId) ? { ...w, example: byId.get(w.wordId) ?? null } : w));
 }
 
+export type Constraint = { tense: Tense; person: Person };
+
+const ALL_CONSTRAINTS: Constraint[] = TENSES.flatMap((tense) => PERSONS.map((person) => ({ tense, person })));
+
+/**
+ * Rung 5's tense × person for each rung-5 word: one of the combinations that
+ * word has been asked least, so practice spreads over persons instead of
+ * settling on "je". Ties are broken at random.
+ */
+export async function chooseConstraints(
+  db: Db,
+  userId: string,
+  selected: SelectedWord[],
+  random: () => number = Math.random,
+): Promise<Map<string, Constraint>> {
+  const ids = selected.filter((w) => w.rung >= 5).map((w) => w.wordId);
+  const chosen = new Map<string, Constraint>();
+  if (ids.length === 0) return chosen;
+  const history = await db
+    .select({ wordId: reviews.wordId, askedFor: reviews.askedFor, n: count() })
+    .from(reviews)
+    .where(and(eq(reviews.userId, userId), inArray(reviews.wordId, ids), eq(reviews.rung, 5)))
+    .groupBy(reviews.wordId, reviews.askedFor)
+    .all();
+  for (const id of ids) {
+    const seen = new Map(history.filter((h) => h.wordId === id && h.askedFor).map((h) => [h.askedFor, h.n]));
+    const tally = ALL_CONSTRAINTS.map((c) => ({ c, n: seen.get(constraintKey(c.tense, c.person)) ?? 0 }));
+    const least = Math.min(...tally.map((t) => t.n));
+    const options = tally.filter((t) => t.n === least);
+    chosen.set(id, (options[Math.floor(random() * options.length)] ?? tally[0])!.c);
+  }
+  return chosen;
+}
+
 /** One card per word, at the word's rung (capped at the highest card type built). */
-export function buildCards(selected: SelectedWord[], random: () => number = Math.random): Card[] {
+export function buildCards(
+  selected: SelectedWord[],
+  random: () => number = Math.random,
+  constraints: ReadonlyMap<string, Constraint> = new Map(),
+): Card[] {
   const otherMeanings = (wordId: string) =>
     selected.filter((w) => w.wordId !== wordId).map((w) => w.translation);
 
@@ -175,6 +213,10 @@ export function buildCards(selected: SelectedWord[], random: () => number = Math
     const rung = Math.min(w.rung, MAX_RUNG);
     // Rung 3 needs a sentence; without one, the word gets a recall card today.
     const sentence = w.sentence ? { fr: w.sentence, form: w.form, source: "dump" as const } : w.example ? { ...w.example, source: "example" as const } : null;
+    if (rung >= 5) {
+      const c = constraints.get(w.wordId) ?? ALL_CONSTRAINTS[Math.floor(random() * ALL_CONSTRAINTS.length)]!;
+      return { ...base, rung: 5, type: "inflection", prompt: w.lemma, lemma: w.lemma, translation: w.translation, ...c };
+    }
     if (rung >= 4) {
       return { ...base, rung: 4, type: "production", prompt: w.lemma, lemma: w.lemma, translation: w.translation };
     }

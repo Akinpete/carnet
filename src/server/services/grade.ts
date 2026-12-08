@@ -5,7 +5,7 @@
 // small model asked to weigh everything at once was inconsistent (measured
 // 2026-11-25: gender slips failed, false friends passed).
 import { z } from "zod";
-import type { ComprehensionCard, ProductionCard } from "../../shared/cards.ts";
+import { TENSE_NAMES, type ComprehensionCard, type InflectionCard, type Person, type ProductionCard, type Tense } from "../../shared/cards.ts";
 import type { Ctx } from "../ctx.ts";
 import { orNull } from "./enrich.ts";
 import type { Grade } from "./scheduler.ts";
@@ -80,9 +80,11 @@ export async function gradeComprehension(
 
 export const PRODUCE_SYSTEM = `You look at a French sentence an English-speaking beginner said or typed to show they can use a word. You get JSON: the target word ("lemma"), its meaning, the task, and the learner's sentence ("answer"; it may come from speech recognition, so ignore punctuation and capitals). Describe what you see; don't grade. Reply with JSON only:
 
-{"usesWord": ..., "meaningInSentence": ..., "sense": ..., "mixedUpWith": ..., "mistake": ..., "explanation": ..., "corrected": ..., "example": {"fr": ..., "en": ...}}
+{"usesWord": ..., "subject": ..., "tense": ..., "meaningInSentence": ..., "sense": ..., "mixedUpWith": ..., "mistake": ..., "explanation": ..., "corrected": ..., "example": {"fr": ..., "en": ...}}
 
 "usesWord": true if the target word appears in any form (conjugated, plural, feminine, with or without its article).
+"subject": the grammatical subject of the sentence's main verb, as one of "je", "tu", "il/elle" (il, elle, on, or a singular noun), "nous", "vous", "ils/elles" (ils, elles, or a plural noun), "none".
+"tense": the tense of the sentence's main verb, as one of "présent", "passé composé" (avoir or être + past participle: "avons fait", "est allée"), "futur proche" (a present form of aller + an infinitive: "vont partir"), "futur simple" ("partiront"), "imparfait", "autre". Look at the verb form only, not at the task.
 "meaningInSentence": in a few English words, what the target word means the way the learner used it.
 "sense": compare meaningInSentence with the word's real meaning:
   "correct" — the learner used it in a meaning it really has.
@@ -90,23 +92,69 @@ export const PRODUCE_SYSTEM = `You look at a French sentence an English-speaking
   "similar_french_word" — they used it as if it were a different French word with a related meaning (savoir for connaître).
   "nonsense" — the sentence doesn't mean anything.
 "mixedUpWith": the English or French word they confused it with, or null.
-"mistake": the single most important grammar mistake in the sentence, or null if there is none worth mentioning. One of: "gender" (un/une, le/la), "agreement" (an extra or missing -e/-s), "preposition", "elision" (que il → qu'il), "conjugation" (a verb form that doesn't exist or doesn't match its subject), "pronoun" (a missing or wrong reflexive pronoun: je rends compte → je me rends compte), "tense" (the tense the task asked for wasn't used), "other".
+"mistake": the single most important grammar mistake in the sentence, or null if there is none worth mentioning. One of: "gender" (un/une, le/la), "agreement" (an extra or missing -e/-s), "preposition", "elision" (que il → qu'il), "conjugation" (a verb form that doesn't exist or doesn't match its subject), "pronoun" (a missing or wrong reflexive pronoun: je rends compte → je me rends compte), "other". (Don't judge the tense or the subject against the task: just report them above.)
 "explanation": null if sense is "correct" and mistake is null. Otherwise one or two short sentences to the learner, second person, plain, no exclamation marks: if sense isn't "correct", explain what the word really means and what misled them; else explain the mistake's mechanism, not the rule's name.
 "corrected": null if sense is "correct" and mistake is null; otherwise their sentence with only that problem fixed.
 "example": a short, natural French sentence using the word correctly in its usual sense, with its English. Always include it.`;
 
-const MISTAKES = ["gender", "agreement", "preposition", "elision", "conjugation", "pronoun", "tense", "other"] as const;
+const MISTAKES = ["gender", "agreement", "preposition", "elision", "conjugation", "pronoun", "other"] as const;
+
+/** Models sometimes invent a kind ("word_order"): anything unknown is "other", never a failed parse. */
+const mistake = z.preprocess(
+  (v) => (typeof v === "string" && v.trim() ? ((MISTAKES as readonly string[]).includes(v) ? v : "other") : null),
+  z.enum(MISTAKES).nullable(),
+);
 
 export const produceReply = z.object({
   usesWord: z.boolean(),
+  subject: orNull(z.string().max(20)),
+  tense: orNull(z.string().max(30)),
   meaningInSentence: orNull(z.string().max(200)),
   sense: z.enum(["correct", "english_lookalike", "similar_french_word", "nonsense"]),
   mixedUpWith: orNull(z.string().max(80)),
-  mistake: orNull(z.enum(MISTAKES)),
+  mistake,
   explanation: orNull(z.string().max(600)),
   corrected: orNull(z.string().max(400)),
   example: z.object({ fr: z.string().max(300), en: z.string().max(300) }).nullish(),
 });
+
+/** What the model saw, folded to the card's terms: "elle" and "on" are il/elle; "futur proche" is futur_proche. */
+export function subjectOf(seen: string | null | undefined): Person | null {
+  const v = (seen ?? "").toLowerCase().trim();
+  if (["je", "j'", "tu", "nous", "vous"].includes(v)) return (v === "j'" ? "je" : v) as Person;
+  if (["il", "elle", "on", "il/elle"].includes(v)) return "il/elle";
+  if (["ils", "elles", "ils/elles"].includes(v)) return "ils/elles";
+  return null;
+}
+
+export function tenseOf(seen: string | null | undefined): Tense | null {
+  const v = (seen ?? "").toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").trim();
+  if (v === "present") return "present";
+  if (v === "passe compose") return "passe_compose";
+  if (v === "futur proche") return "futur_proche";
+  return null;
+}
+
+export type Asked = { tense: Tense; person: Person };
+
+const words = (sentence: string) =>
+  ` ${sentence.toLowerCase().replace(/[’']/g, "' ").replace(/[^\p{L}' -]/gu, " ").replace(/\s+/g, " ")} `;
+
+const ALLER = /\b(vais|vas|va|allons|allez|vont)\b(?:\s+(?:me|te|se|nous|vous|le|la|les|l'|lui|leur|y|en|ne|pas))*\s+\p{L}+(?:er|ir|re|oir)\b/u;
+const AUXILIARY = /(?:\b|')(ai|as|a|avons|avez|ont|suis|es|est|sommes|êtes|sont)\b/u;
+const PRONOUN: Partial<Record<Person, RegExp>> = { je: /(?:\bje\b|\bj'|\bm'|\bme\b)/u, tu: /\btu\b/u, nous: /\bnous\b/u, vous: /\bvous\b/u };
+
+/**
+ * A backstop on the model's description: tenses and persons with an
+ * unmistakable marker must show it. A small model labelled "ils feront"
+ * (futur simple) as futur proche (2026-12-08); the missing "vont" settles it.
+ */
+export function constraintMarkersMissing(sentence: string, asked: Asked): { tense: boolean; person: boolean } {
+  const w = words(sentence);
+  const tense = asked.tense === "futur_proche" ? !ALLER.test(w) : asked.tense === "passe_compose" ? !AUXILIARY.test(w) : false;
+  const pronoun = PRONOUN[asked.person];
+  return { tense, person: pronoun ? !pronoun.test(w) : false };
+}
 
 /**
  * The spec's rules, applied to the model's observations: meaning first, then
@@ -114,7 +162,7 @@ export const produceReply = z.object({
  * (meaning over form); a broken verb holds the rung as a grammar failure that
  * doesn't punish the word's schedule; the wrong word or sense fails.
  */
-export function decideProduction(r: z.infer<typeof produceReply>, meaning: string): Judgement {
+export function decideProduction(r: z.infer<typeof produceReply>, meaning: string, asked?: Asked, sentence?: string): Judgement {
   const base = {
     meaning,
     explanation: r.explanation?.trim() || null,
@@ -126,26 +174,64 @@ export function decideProduction(r: z.infer<typeof produceReply>, meaning: strin
   if (r.sense === "english_lookalike") return fail("false_cognate");
   if (r.sense === "similar_french_word") return fail("confused_pair");
   if (r.sense === "nonsense") return fail("unusable");
+  // Rung 5: the code, not the model, compares what was said with what was asked.
+  if (asked) {
+    const tense = tenseOf(r.tense);
+    const person = subjectOf(r.subject);
+    const markers = sentence ? constraintMarkersMissing(sentence, asked) : { tense: false, person: false };
+    const tenseMissed = tense !== asked.tense || markers.tense;
+    const personMissed = person !== asked.person || markers.person;
+    if (tenseMissed || personMissed) {
+      const askedTense = asked.tense === "futur_proche" ? "the futur proche (aller + an infinitive)" : `the ${TENSE_NAMES[asked.tense]}`;
+      const askedPerson = `“${asked.person.replace("/", "” or “")}” as the subject`;
+      const saw = [
+        tenseMissed ? (r.tense && tense !== asked.tense ? `Your sentence is in the ${r.tense}.` : "Your sentence isn't in that tense.") : null,
+        personMissed ? (r.subject && person !== asked.person ? `Its subject is “${r.subject}”.` : "Its subject is a different one.") : null,
+      ].filter(Boolean);
+      return {
+        ...base,
+        explanation: `This one asked for ${[tenseMissed ? askedTense : null, personMissed ? askedPerson : null].filter(Boolean).join(" and ")}. ${saw.join(" ")}`,
+        grade: 1,
+        correct: false,
+        close: false,
+        errorKind: "wrong_tense",
+      };
+    }
+  }
   if (r.mistake === "conjugation" || r.mistake === "pronoun") {
     return { ...base, grade: 1, correct: false, close: false, errorKind: "wrong_form" };
   }
-  if (r.mistake === "tense") return { ...base, grade: 1, correct: false, close: false, errorKind: "wrong_tense" };
   if (r.mistake) return { ...base, grade: 2, correct: true, close: true, errorKind: null };
   return { ...base, explanation: null, corrected: null, grade: 3, correct: true, close: false, errorKind: null };
 }
 
+const PERSON_WORDS: Record<Person, string> = {
+  je: "je",
+  tu: "tu",
+  "il/elle": "il or elle",
+  nous: "nous",
+  vous: "vous",
+  "ils/elles": "ils or elles",
+};
+
+export function taskFor(card: ProductionCard | InflectionCard): string {
+  return card.type === "inflection"
+    ? `Use this word in a sentence of your own, in the ${TENSE_NAMES[card.tense]}, with "${PERSON_WORDS[card.person]}" as the subject.`
+    : "Use this word in a sentence of your own.";
+}
+
 export async function gradeProduction(
   ctx: Ctx & { ai: NonNullable<Ctx["ai"]> },
-  card: ProductionCard,
+  card: ProductionCard | InflectionCard,
   answer: string,
 ): Promise<Judgement> {
   const reply = await ctx.ai.chat({
     route: "grade",
     system: PRODUCE_SYSTEM,
-    user: JSON.stringify({ lemma: card.lemma, meaning: card.translation, task: "Use this word in a sentence of your own.", answer }),
+    user: JSON.stringify({ lemma: card.lemma, meaning: card.translation, task: taskFor(card), answer }),
     schema: produceReply,
     maxTokens: 450,
     timeoutMs: 12_000,
   });
-  return decideProduction(reply, card.translation);
+  return decideProduction(reply, card.translation, card.type === "inflection" ? { tense: card.tense, person: card.person } : undefined, answer);
 }

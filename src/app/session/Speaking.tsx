@@ -2,7 +2,7 @@
 // hold (or tap) to speak, a level meter or live transcript, and the text to
 // check before sending. "Type it instead" is always there.
 import { useEffect, useRef, useState, type FormEvent, type PointerEvent } from "react";
-import type { ProductionCard } from "../../shared/cards.ts";
+import { TENSE_NAMES, type InflectionCard, type ProductionCard } from "../../shared/cards.ts";
 import { Button } from "../components/Button.tsx";
 import { useSpeech } from "../lib/speech.ts";
 import s from "./Player.module.css";
@@ -10,8 +10,11 @@ import { ListenButton } from "./sound.tsx";
 
 export type SpokenAnswer = { text: string; mode: "spoken" | "typed"; edited: boolean };
 
+/** "il or elle" reads better than "il/elle" in a sentence. */
+const personWords = (p: InflectionCard["person"]) => p.replace("/", " or ");
+
 type Props = {
-  card: ProductionCard;
+  card: ProductionCard | InflectionCard;
   judging: boolean;
   error: string | null;
   onSend: (answer: SpokenAnswer) => void;
@@ -82,14 +85,19 @@ export function ProductionView({ card, judging, error, onSend, onSkip }: Props) 
           : "Hold to speak";
 
   return (
-    <section className={s.speak} aria-label="Production card" aria-busy={judging || undefined}>
+    <section className={s.speak} aria-label={card.type === "inflection" ? "Inflection card" : "Production card"} aria-busy={judging || undefined}>
       <div>
-        <p className={s.speakLabel}>Rung 4 · Production</p>
+        <p className={s.speakLabel}>{card.type === "inflection" ? "Rung 5 · Inflection" : "Rung 4 · Production"}</p>
         <p className={s.speakAsk}>{typing ? "Write a sentence of your own using" : "Say a sentence of your own using"}</p>
         <p className={s.word} lang="fr">
           {card.lemma}
         </p>
         <p className={s.speakMeaning}>{card.translation}</p>
+        {card.type === "inflection" ? (
+          <p className={s.speakConstraint}>
+            in the <strong lang="fr">{TENSE_NAMES[card.tense]}</strong>, with <strong lang="fr">{personWords(card.person)}</strong>
+          </p>
+        ) : null}
         <ListenButton wordId={card.wordId} label="Hear it first" />
       </div>
 

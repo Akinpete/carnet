@@ -118,6 +118,8 @@ export const reviews = sqliteTable(
     edited: bool("edited").notNull().default(false), // spoken transcript changed before submit (M3)
     /** How a speaking card was answered: the M3 gate and the skip rate read this. Null before M3. */
     answerMode: text("answer_mode", { enum: ["spoken", "typed", "skipped"] }),
+    /** Rung 5: the tense and person asked for ("passe_compose|nous"); the next card picks the least-practised. */
+    askedFor: text("asked_for"),
     latencyMs: integer("latency_ms"),
     createdAt: timestampMs("created_at").notNull(),
   },

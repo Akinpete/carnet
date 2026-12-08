@@ -55,7 +55,7 @@ describe("rung 4: production", () => {
   it("passes a right sentence and records that it was spoken, and edited", async () => {
     const { me, session, card } = await atRungFour({ "J'ai retrouvé mes clés": {} });
     const result = await say(me, session.id, { wordId: card.wordId, text: "J'ai retrouvé mes clés", mode: "spoken", edited: true });
-    expect(result).toMatchObject({ correct: true, judged: { close: false, errorKind: null, corrected: null }, next: { rung: 4 } });
+    expect(result).toMatchObject({ correct: true, judged: { close: false, errorKind: null, corrected: null }, next: { rung: 5 } }); // on to inflection
     expect(result.judged?.example?.fr).toContain("retrouvé");
     expect(await review(session.id)).toMatchObject({ grade: 3, rung: 4, answer_mode: "spoken", edited: 1, error_kind: null });
   });

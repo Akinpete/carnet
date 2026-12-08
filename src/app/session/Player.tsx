@@ -240,7 +240,7 @@ function Session() {
 
   const progress = `${practice ? "Practice" : "Today"} · ${index + 1} of ${session.cards.length}`;
 
-  if (shown && needsCorrection(shown) && shown.result && (card.type === "comprehension" || card.type === "production")) {
+  if (shown && needsCorrection(shown) && shown.result && (card.type === "comprehension" || card.type === "production" || card.type === "inflection")) {
     return (
       <div className={`${s.player} ${s.warm}`}>
         <Correction
@@ -256,7 +256,7 @@ function Session() {
   }
 
   return (
-    <div className={`${s.player} ${card.type === "production" ? s.dark : ""}`}>
+    <div className={`${s.player} ${card.type === "production" || card.type === "inflection" ? s.dark : ""}`}>
       <div className={s.top}>
         <div className={s.topRow}>
           <button type="button" className={s.close} onClick={close}>
@@ -283,7 +283,7 @@ function Session() {
           <RecognitionView key={card.wordId} card={card} shown={shown} onAnswer={submit} onContinue={advance} autoBlocked={autoBlocked} />
         ) : card.type === "recall" ? (
           <RecallView key={card.wordId} card={card} shown={shown} onAnswer={submit} onContinue={advance} />
-        ) : card.type === "production" ? (
+        ) : card.type === "production" || card.type === "inflection" ? (
           shown ? (
             <ProductionRight key={card.wordId} shown={shown} onContinue={advance} />
           ) : (

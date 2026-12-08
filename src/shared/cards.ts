@@ -49,18 +49,49 @@ export type ProductionCard = CardBase & {
   translation: string;
 };
 
-export type Card = RecognitionCard | RecallCard | ComprehensionCard | ProductionCard;
+/**
+ * Rung 5's constraints until the grammar curriculum (M5) drives them: three
+ * tenses a beginner meets first, times every person, so answers don't
+ * default to "je". Negation and other transforms are M5.
+ */
+export const TENSES = ["present", "passe_compose", "futur_proche"] as const;
+export const PERSONS = ["je", "tu", "il/elle", "nous", "vous", "ils/elles"] as const;
+export type Tense = (typeof TENSES)[number];
+export type Person = (typeof PERSONS)[number];
+
+export const TENSE_NAMES: Record<Tense, string> = {
+  present: "présent",
+  passe_compose: "passé composé",
+  futur_proche: "futur proche",
+};
+
+/** Rung 5: a sentence of your own, in a given tense and person. */
+export type InflectionCard = CardBase & {
+  rung: 5;
+  type: "inflection";
+  prompt: string; // the lemma
+  lemma: string;
+  translation: string;
+  tense: Tense;
+  person: Person;
+};
+
+export type Card = RecognitionCard | RecallCard | ComprehensionCard | ProductionCard | InflectionCard;
 
 /** Cards answered by speaking (with "Type it instead" always beside it). */
-export const isSpeaking = (card: Card): card is ProductionCard => card.type === "production";
+export const isSpeaking = (card: Card): card is ProductionCard | InflectionCard =>
+  card.type === "production" || card.type === "inflection";
+
+/** How a constraint is stored on `reviews.constraint`. */
+export const constraintKey = (tense: Tense, person: Person) => `${tense}|${person}`;
 
 /** The cards the device can grade by itself. */
 export type LocalCard = RecognitionCard | RecallCard;
 
 export const isLocal = (card: Card): card is LocalCard => card.type === "recognition" || card.type === "recall";
 
-/** Highest rung with a card type built so far. Rung 5 (inflection) is next. */
-export const MAX_RUNG = 4;
+/** Highest rung with a card type built. All five exist since M3. */
+export const MAX_RUNG = 5;
 
 export type LocalAnswer = { choice: number } | { text: string } | { dontKnow: true };
 

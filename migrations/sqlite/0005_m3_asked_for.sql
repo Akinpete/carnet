@@ -1,0 +1,1 @@
+ALTER TABLE `reviews` ADD `asked_for` text;
