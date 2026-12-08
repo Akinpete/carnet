@@ -12,10 +12,11 @@ import type { Grade } from "./scheduler.ts";
 
 export const GRADE_SYSTEM = `You check whether an English-speaking beginner understood a French word in a sentence. You get JSON: the sentence, the word as it appears there ("form"), its dictionary form ("lemma"), its usual meaning ("meaning"), and the learner's answer in English. Reply with JSON only:
 
-{"verdict": ..., "errorKind": ..., "meaning": ..., "explanation": ...}
+{"verdict": ..., "errorKind": ..., "mixedUpWith": ..., "meaning": ..., "explanation": ...}
 
 "verdict": "right" if the answer gives what the word means in THIS sentence: a synonym, a looser paraphrase, a translation of the whole phrase, a different tense or form, or a spelling mistake all count as right. "close" if it points the right way but is off: a real sense of the word that doesn't fit this sentence (retrouver as "to meet" where something is found), or a shade too weak or too strong. "wrong" if they didn't understand it, including answers too vague to show understanding ("a problem", "a thing").
 "errorKind": null when right or close. When wrong, exactly one of: "false_cognate" (they trusted an English word that looks like the French one: actuellement → "actually", le patron → "the customer", sensible → "sensible"), "confused_pair" (they gave the meaning of a similar French word), "unusable" (not an answer at all: random letters, an empty reply), "forgot" (anything else, including "I don't know").
+"mixedUpWith": when errorKind is "confused_pair", the similar French word they took it for (dictionary form, e.g. "rencontrer"); otherwise null.
 "meaning": what the word means in this sentence, in a few English words, in the sentence's sense (not every dictionary sense).
 "explanation": null when right. Otherwise one or two short sentences to the learner, second person, plain, no exclamation marks: say what in the sentence shows the meaning, or name the look-alike or similar word that misled them. Explain the mechanism, not a rule. Don't correct anything they didn't get wrong.
 Judge meaning, never wording.`;
@@ -27,11 +28,14 @@ export type ErrorKind = (typeof ERROR_KINDS)[number];
 export const gradeReply = z.object({
   verdict: z.enum(["right", "close", "wrong"]),
   errorKind: orNull(z.enum(["forgot", "confused_pair", "false_cognate", "unusable"])),
+  mixedUpWith: orNull(z.string().max(80)),
   meaning: orNull(z.string().max(200)),
   explanation: orNull(z.string().max(600)),
 });
 
 export type Judgement = {
+  /** For a confused pair: the French word the learner took this one for. Its next card contrasts them. */
+  mixedUpWith?: string | null;
   /** Rung 4: their sentence with only the problem fixed. */
   corrected?: string | null;
   /** Rung 4: the word used correctly, with its English. */
@@ -55,6 +59,7 @@ export function judgementFrom(reply: z.infer<typeof gradeReply>, fallbackMeaning
     correct: !wrong,
     close: reply.verdict === "close",
     errorKind: wrong ? (reply.errorKind ?? "forgot") : null,
+    mixedUpWith: wrong && reply.errorKind === "confused_pair" ? reply.mixedUpWith?.trim() || null : null,
     meaning: reply.meaning?.trim() || fallbackMeaning,
     explanation: reply.verdict === "right" ? null : reply.explanation?.trim() || null,
   };
@@ -172,7 +177,7 @@ export function decideProduction(r: z.infer<typeof produceReply>, meaning: strin
   const fail = (errorKind: ErrorKind): Judgement => ({ ...base, grade: 0, correct: false, close: false, errorKind });
   if (!r.usesWord) return fail("forgot");
   if (r.sense === "english_lookalike") return fail("false_cognate");
-  if (r.sense === "similar_french_word") return fail("confused_pair");
+  if (r.sense === "similar_french_word") return { ...fail("confused_pair"), mixedUpWith: r.mixedUpWith?.trim() || null };
   if (r.sense === "nonsense") return fail("unusable");
   // Rung 5: the code, not the model, compares what was said with what was asked.
   if (asked) {

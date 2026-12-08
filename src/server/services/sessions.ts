@@ -6,7 +6,7 @@ import { and, asc, count, desc, eq, gt, inArray, isNull, lte, or } from "drizzle
 import type { BatchItem } from "drizzle-orm/batch";
 import { z } from "zod";
 import { dumpCandidates, reviews, userWords, words } from "../../db/schema.sqlite.ts";
-import { constraintKey, MAX_RUNG, PERSONS, TENSES, type Card, type Person, type Tense } from "../../shared/cards.ts";
+import { constraintKey, MAX_RUNG, PERSONS, TENSES, type Card, type ContrastCard, type Person, type Tense } from "../../shared/cards.ts";
 import type { Ctx, Db } from "../ctx.ts";
 import { orNull } from "./enrich.ts";
 
@@ -30,6 +30,7 @@ const columns = {
   example: words.example,
   sentence: dumpCandidates.sentence,
   form: dumpCandidates.form,
+  contrastWith: userWords.contrastWith,
 };
 
 export type SelectedWord = Awaited<ReturnType<typeof selectSessionWords>>[number];
@@ -165,6 +166,83 @@ export async function ensureExamples(ctx: Ctx, selected: SelectedWord[]): Promis
   return selected.map((w) => (byId.has(w.wordId) ? { ...w, example: byId.get(w.wordId) ?? null } : w));
 }
 
+export const CONTRAST_SYSTEM = `You write a short exercise that helps an English-speaking beginner stop confusing two French words. You get the word they're learning ("word", with its meaning) and the word they confused it with ("other"). Reply with JSON only:
+
+{"other": {"lemma": ..., "translation": ...}, "difference": ..., "items": [{"fr": ..., "wordForm": ..., "otherForm": ..., "answer": ..., "en": ...}, {...}]}
+
+"other": the confused word in dictionary form (verbs in the infinitive, nouns with their article) and its most common English meaning, short, in the same style as the word's meaning.
+"difference": one plain sentence, second person, no exclamation marks, saying when to use each. Concrete, not a grammar rule.
+"items": exactly two everyday French sentences, 6 to 12 words, each with ONE gap written as ___ where the learner chooses between the two words. In the first item the learner's word fits and the other doesn't; in the second, the other word fits and the learner's word doesn't. Each item:
+  "fr": the sentence with ___ for the gap.
+  "wordForm": the learner's word in the exact form the gap needs (conjugated or agreed), as it would be written in the gap.
+  "otherForm": the other word in that same form.
+  "answer": "word" or "other": which one fits.
+  "en": the sentence in English, with the right word.
+Both forms must fit the grammar of the gap; only the meaning decides. Don't put the word's article in the gap if the sentence already has it.
+Check every form you write: after avoir, the past participle does not agree with the subject ("j'ai rencontré une amie", never "rencontrée"); pronominal verbs keep their pronoun ("me reposer").`;
+
+const contrastReply = z.object({
+  other: z.object({ lemma: z.string().min(1).max(80), translation: z.string().min(1).max(120) }),
+  difference: z.string().min(10).max(400),
+  items: z
+    .array(
+      z.object({
+        fr: z.string().max(300).refine((t) => t.split("___").length === 2, "one gap"),
+        wordForm: z.string().trim().min(1).max(60),
+        otherForm: z.string().trim().min(1).max(60),
+        answer: z.enum(["word", "other"]),
+        en: z.string().max(300),
+      }),
+    )
+    .length(2),
+});
+
+export type Contrast = Pick<ContrastCard, "other" | "difference" | "items">;
+
+/**
+ * Words with a pending confused pair get a contrast card instead of their
+ * usual one: one small model call each, in parallel, only for those. If it
+ * fails, the word simply gets its usual card and the contrast waits.
+ */
+export async function ensureContrasts(
+  ctx: Ctx,
+  selected: SelectedWord[],
+  random: () => number = Math.random,
+): Promise<Map<string, Contrast>> {
+  const made = new Map<string, Contrast>();
+  const needs = selected.filter((w) => w.contrastWith);
+  if (needs.length === 0 || !ctx.ai) return made;
+  const ai = ctx.ai;
+  const results = await Promise.allSettled(
+    needs.map((w) =>
+      ai.chat({
+        route: "generate",
+        system: CONTRAST_SYSTEM,
+        user: JSON.stringify({ word: { lemma: w.lemma, meaning: w.translation }, other: w.contrastWith }),
+        schema: contrastReply,
+        maxTokens: 600,
+        timeoutMs: 10_000,
+      }),
+    ),
+  );
+  results.forEach((r, i) => {
+    const w = needs[i];
+    if (!w || r.status !== "fulfilled") return;
+    const v = r.value;
+    // The two gaps must go opposite ways and offer two different forms, or the card teaches nothing.
+    if (v.items[0]?.answer === v.items[1]?.answer) return;
+    if (v.items.some((it) => it.wordForm.toLowerCase() === it.otherForm.toLowerCase())) return;
+    const items = v.items.map((it) => {
+      const flip = random() < 0.5;
+      const choices: [string, string] = flip ? [it.otherForm, it.wordForm] : [it.wordForm, it.otherForm];
+      const right = it.answer === "word" ? it.wordForm : it.otherForm;
+      return { fr: it.fr, en: it.en, choices, answerIndex: (choices[0] === right ? 0 : 1) as 0 | 1 };
+    });
+    made.set(w.wordId, { other: v.other, difference: v.difference.trim(), items });
+  });
+  return made;
+}
+
 export type Constraint = { tense: Tense; person: Person };
 
 const ALL_CONSTRAINTS: Constraint[] = TENSES.flatMap((tense) => PERSONS.map((person) => ({ tense, person })));
@@ -204,6 +282,7 @@ export function buildCards(
   selected: SelectedWord[],
   random: () => number = Math.random,
   constraints: ReadonlyMap<string, Constraint> = new Map(),
+  contrasts: ReadonlyMap<string, Contrast> = new Map(),
 ): Card[] {
   const otherMeanings = (wordId: string) =>
     selected.filter((w) => w.wordId !== wordId).map((w) => w.translation);
@@ -211,6 +290,10 @@ export function buildCards(
   return selected.map((w): Card => {
     const base = { wordId: w.wordId, pos: w.pos, gender: w.gender, usageNote: w.usageNote };
     const rung = Math.min(w.rung, MAX_RUNG);
+    const contrast = contrasts.get(w.wordId);
+    if (contrast) {
+      return { ...base, rung: Math.max(1, rung) as ContrastCard["rung"], type: "contrast", prompt: w.lemma, lemma: w.lemma, translation: w.translation, ...contrast };
+    }
     // Rung 3 needs a sentence; without one, the word gets a recall card today.
     const sentence = w.sentence ? { fr: w.sentence, form: w.form, source: "dump" as const } : w.example ? { ...w.example, source: "example" as const } : null;
     if (rung >= 5) {

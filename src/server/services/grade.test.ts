@@ -66,6 +66,11 @@ describe("decideProduction with a constraint (rung 5)", () => {
 });
 
 describe("judgementFrom (rung 3)", () => {
+  it("keeps the confused word only for a confused pair", () => {
+    expect(judgementFrom({ verdict: "wrong", errorKind: "confused_pair", mixedUpWith: "rencontrer", meaning: "m", explanation: "x" }, "f")).toMatchObject({ mixedUpWith: "rencontrer" });
+    expect(judgementFrom({ verdict: "wrong", errorKind: "forgot", mixedUpWith: "rencontrer", meaning: "m", explanation: "x" }, "f")).toMatchObject({ mixedUpWith: null });
+  });
+
   it("maps right / close / wrong to 3 / 2 / 0, and a wrong without a kind to forgot", () => {
     expect(judgementFrom({ verdict: "right", errorKind: null, meaning: "found", explanation: "x" }, "f")).toMatchObject({ grade: 3, explanation: null });
     expect(judgementFrom({ verdict: "close", errorKind: null, meaning: null, explanation: "x" }, "f")).toMatchObject({ grade: 2, close: true, meaning: "f" });

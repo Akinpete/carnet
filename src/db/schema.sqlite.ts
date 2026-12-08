@@ -97,6 +97,8 @@ export const userWords = sqliteTable(
     isLeech: bool("is_leech").notNull().default(false),
     origin: text("origin", { enum: ["dump", "journal"] }).notNull(),
     sourceDumpId: text("source_dump_id").references(() => dumps.id),
+    /** The similar word the learner confused this one with; its next card contrasts the two (M3). */
+    contrastWith: text("contrast_with"),
     createdAt: timestampMs("created_at").notNull(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.wordId] }), index("uw_due").on(t.userId, t.dueOn, t.isLeech)],

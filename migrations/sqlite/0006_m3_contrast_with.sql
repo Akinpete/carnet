@@ -1,0 +1,1 @@
+ALTER TABLE `user_words` ADD `contrast_with` text;

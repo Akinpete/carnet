@@ -638,3 +638,51 @@
   font-weight: 500;
   color: #8da2f0;
 }
+
+/* ---------- Contrast: two words side by side, then two gaps ---------- */
+.pair {
+  margin-top: 20px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.pair > div {
+  min-width: 0;
+}
+
+.pairWord {
+  font-family: var(--font-display);
+  font-size: 30px;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+.pair + .note {
+  margin-top: 16px;
+}
+
+.gapItem {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.gapSentence {
+  font-family: var(--font-display);
+  font-size: 22px;
+  line-height: 1.35;
+}
+
+.gap {
+  padding: 0 4px;
+  border-bottom: 1px solid var(--ink-faint);
+  background: var(--accent-tint);
+}
+
+.gapChoices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}

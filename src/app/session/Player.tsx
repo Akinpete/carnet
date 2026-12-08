@@ -5,7 +5,7 @@
 // is never optimistic: it shows "Checking…" until the grade arrives.
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import { gradeLocally, isLocal, stripAccents, type Card, type LocalAnswer, type LocalResult } from "../../shared/cards.ts";
+import { contrastChoice, gradeLocally, isLocal, stripAccents, type Card, type LocalAnswer, type LocalResult } from "../../shared/cards.ts";
 import type { AnswerResult, SessionView } from "../../shared/types.ts";
 import { Button } from "../components/Button.tsx";
 import { Sheet } from "../components/Sheet.tsx";
@@ -283,6 +283,8 @@ function Session() {
           <RecognitionView key={card.wordId} card={card} shown={shown} onAnswer={submit} onContinue={advance} autoBlocked={autoBlocked} />
         ) : card.type === "recall" ? (
           <RecallView key={card.wordId} card={card} shown={shown} onAnswer={submit} onContinue={advance} />
+        ) : card.type === "contrast" ? (
+          <ContrastView key={card.wordId} card={card} shown={shown} onAnswer={submit} onContinue={advance} />
         ) : card.type === "production" || card.type === "inflection" ? (
           shown ? (
             <ProductionRight key={card.wordId} shown={shown} onContinue={advance} />
@@ -472,6 +474,72 @@ function RecallView({ card, shown, onAnswer, onContinue }: ViewProps<Extract<Car
         </Button>
       ) : null}
     </>
+  );
+}
+
+/** After a mix-up: the two words side by side, then two gaps that only the meaning decides. */
+function ContrastView({ card, shown, onAnswer, onContinue }: ViewProps<Extract<Card, { type: "contrast" }>>) {
+  const [picks, setPicks] = useState<number[]>([]);
+  const pick = (choice: number) => {
+    if (shown || picks.length >= card.items.length) return;
+    const next = [...picks, choice];
+    setPicks(next);
+    if (next.length === card.items.length) onAnswer({ choice: contrastChoice(next[0] ?? 0, next[1] ?? 0) });
+  };
+  return (
+    <section className={s.card} aria-label="Contrast card">
+      <div className={s.cardHead}>
+        <span className={s.monoSmall}>Rung {card.rung} · Contrast</span>
+        <span className={s.monoSmall}>You mixed these up</span>
+      </div>
+      <div className={s.pair}>
+        <div>
+          <p className={s.pairWord} lang="fr">
+            {card.lemma}
+          </p>
+          <p className={s.gloss}>{card.translation}</p>
+          <ListenButton wordId={card.wordId} />
+        </div>
+        <div>
+          <p className={s.pairWord} lang="fr">
+            {card.other.lemma}
+          </p>
+          <p className={s.gloss}>{card.other.translation}</p>
+        </div>
+      </div>
+      <p className={s.note}>{card.difference}</p>
+      <hr className={s.rule} />
+      {card.items.map((item, i) => {
+        if (i > picks.length) return null;
+        const chosen = picks[i];
+        const [before, after] = item.fr.split("___");
+        return (
+          <div key={i} className={s.gapItem}>
+            <p className={s.gapSentence} lang="fr">
+              {before}
+              <span className={s.gap}>{chosen === undefined ? "___" : item.choices[item.answerIndex]}</span>
+              {after}
+            </p>
+            {chosen !== undefined ? <p className={s.gloss}>{item.en}</p> : null}
+            <div className={s.gapChoices}>
+              {item.choices.map((c, k) => (
+                <button
+                  key={c}
+                  type="button"
+                  lang="fr"
+                  className={`${s.choice} ${chosen === undefined ? "" : k === item.answerIndex ? s.choiceRight : k === chosen ? s.choiceWrong : s.choiceIdle}`}
+                  disabled={chosen !== undefined || !!shown}
+                  onClick={() => pick(k)}
+                >
+                  {c}
+                </button>
+              ))}
+            </div>
+          </div>
+        );
+      })}
+      {shown ? <Verdict shown={shown} note={null} onContinue={onContinue} /> : null}
+    </section>
   );
 }
 

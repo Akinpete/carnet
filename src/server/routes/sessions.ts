@@ -18,6 +18,7 @@ import {
   buildCards,
   chooseConstraints,
   countPracticeWords,
+  ensureContrasts,
   ensureExamples,
   selectPracticeWords,
   selectSessionWords,
@@ -131,7 +132,11 @@ export const sessionRoutes = new Hono<AppEnv>()
     if (slot === "practice") {
       // Each practice round is fresh: the day's practice row is replaced, its reviews stay (append-only).
       const practiceWords = await ensureExamples(ctx, await selectPracticeWords(ctx.db, user.id, today));
-      const cards = buildCards(practiceWords, Math.random, await chooseConstraints(ctx.db, user.id, practiceWords));
+      const [practiceConstraints, practiceContrasts] = await Promise.all([
+        chooseConstraints(ctx.db, user.id, practiceWords),
+        ensureContrasts(ctx, practiceWords),
+      ]);
+      const cards = buildCards(practiceWords, Math.random, practiceConstraints, practiceContrasts);
       if (cards.length === 0) {
         throw new AppError(409, "nothing_to_practise", "Nothing to practise yet. Words you've reviewed come back here until they're due.");
       }
@@ -152,7 +157,8 @@ export const sessionRoutes = new Hono<AppEnv>()
           throw new AppError(409, "session_out_of_order", "Finish the session you've started first.");
         }
         const due = await ensureExamples(ctx, await selectSessionWords(ctx.db, user.id, today));
-        const cards = buildCards(due, Math.random, await chooseConstraints(ctx.db, user.id, due));
+        const [constraints, contrasts] = await Promise.all([chooseConstraints(ctx.db, user.id, due), ensureContrasts(ctx, due)]);
+        const cards = buildCards(due, Math.random, constraints, contrasts);
         if (cards.length === 0) {
           throw new AppError(409, "nothing_due", "Nothing is due right now. Add some words, or practise the ones you have.");
         }
@@ -207,7 +213,9 @@ export const sessionRoutes = new Hono<AppEnv>()
     if (isLocal(card)) {
       // Rungs 1–2 are graded here, with no model call. Right = 3, wrong = 0.
       const result = gradeLocally(card, answer);
-      grade = result.correct ? 3 : 0;
+      // A contrast card follows a mistake the word was already demoted for: a pass
+      // holds the rung, a miss is a lapse, never a second drop.
+      grade = card.type === "contrast" ? (result.correct ? 2 : 1) : result.correct ? 3 : 0;
       ({ correct, expected, accentSlip } = result);
     } else if (body.skipped) {
       // Skipped, not forgotten (on a train, say): a lapse that holds the rung, back tomorrow.
@@ -279,7 +287,16 @@ export const sessionRoutes = new Hono<AppEnv>()
         : [
             ctx.db
               .update(userWords)
-              .set({ ...next, dueOn })
+              .set({
+                ...next,
+                dueOn,
+                // Remember a confused pair for a contrast card next time; a passed contrast clears it.
+                ...(judged?.errorKind === "confused_pair" && judged.mixedUpWith
+                  ? { contrastWith: judged.mixedUpWith }
+                  : card.type === "contrast" && correct
+                    ? { contrastWith: null }
+                    : {}),
+              })
               .where(and(eq(userWords.userId, user.id), eq(userWords.wordId, body.wordId))),
           ]),
     ]);

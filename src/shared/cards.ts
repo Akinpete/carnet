@@ -76,7 +76,22 @@ export type InflectionCard = CardBase & {
   person: Person;
 };
 
-export type Card = RecognitionCard | RecallCard | ComprehensionCard | ProductionCard | InflectionCard;
+/** After a confused-pair error: the two words side by side, then two gaps to tell them apart. */
+export type ContrastCard = CardBase & {
+  /** The word's current rung; the card replaces its usual one for a session. */
+  rung: 1 | 2 | 3 | 4 | 5;
+  type: "contrast";
+  prompt: string; // the lemma
+  lemma: string;
+  translation: string;
+  other: { lemma: string; translation: string };
+  /** When to use which, in one plain sentence. */
+  difference: string;
+  /** Two gaps: one the learner's word fills, one the other word fills. Choices are the two forms, shuffled. */
+  items: { fr: string; en: string; choices: [string, string]; answerIndex: 0 | 1 }[];
+};
+
+export type Card = RecognitionCard | RecallCard | ComprehensionCard | ProductionCard | InflectionCard | ContrastCard;
 
 /** Cards answered by speaking (with "Type it instead" always beside it). */
 export const isSpeaking = (card: Card): card is ProductionCard | InflectionCard =>
@@ -86,9 +101,13 @@ export const isSpeaking = (card: Card): card is ProductionCard | InflectionCard 
 export const constraintKey = (tense: Tense, person: Person) => `${tense}|${person}`;
 
 /** The cards the device can grade by itself. */
-export type LocalCard = RecognitionCard | RecallCard;
+export type LocalCard = RecognitionCard | RecallCard | ContrastCard;
 
-export const isLocal = (card: Card): card is LocalCard => card.type === "recognition" || card.type === "recall";
+export const isLocal = (card: Card): card is LocalCard =>
+  card.type === "recognition" || card.type === "recall" || card.type === "contrast";
+
+/** A contrast card's two picks travel as one number: first + 2 × second. */
+export const contrastChoice = (first: number, second: number) => first + 2 * second;
 
 /** Highest rung with a card type built. All five exist since M3. */
 export const MAX_RUNG = 5;
@@ -122,6 +141,12 @@ export function stripAccents(text: string): string {
 }
 
 export function gradeLocally(card: LocalCard, answer: LocalAnswer): LocalResult {
+  if (card.type === "contrast") {
+    const [a, b] = card.items;
+    const expected = card.items.map((i) => i.choices[i.answerIndex]).join(" · ");
+    const correct = !!a && !!b && "choice" in answer && answer.choice === contrastChoice(a.answerIndex, b.answerIndex);
+    return { correct, expected, accentSlip: false };
+  }
   if (card.type === "recognition") {
     const expected = card.choices[card.answerIndex] ?? "";
     const correct = "choice" in answer && answer.choice === card.answerIndex;
