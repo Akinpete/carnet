@@ -1,7 +1,8 @@
-// The SQLite / D1 target. Table shapes follow BACKEND.md. `journal_entries`
-// and `curriculum_state` arrive with M4 and M5.
+// The SQLite / D1 target. Table shapes follow BACKEND.md. `curriculum_state`
+// arrives with M5.
 import { index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import type { Card } from "../shared/cards.ts";
+import type { JournalCorrection } from "../shared/types.ts";
 import { bool, json, timestampMs } from "./columns.ts";
 
 export const users = sqliteTable("users", {
@@ -151,4 +152,31 @@ export const sessionsGenerated = sqliteTable(
     completedAt: timestampMs("completed_at"),
   },
   (t) => [uniqueIndex("sess_slot").on(t.userId, t.forDate, t.slot)],
+);
+
+export const JOURNAL_MODES = ["attempt", "hint", "reveal"] as const;
+
+// The journal (M4): one row per line pair. Personal: never sent to a shared
+// cache, never training data (BACKEND.md, Data handling).
+export const journalEntries = sqliteTable(
+  "journal_entries",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id),
+    entryDate: text("entry_date").notNull(), // YYYY-MM-DD, in the learner's time zone
+    position: integer("position").notNull(), // line order within the day
+    english: text("english").notNull(),
+    /** The French Carnet stands behind: the learner's attempt corrected, or a translation. */
+    french: text("french"),
+    mode: text("mode", { enum: JOURNAL_MODES }).notNull(),
+    /** What the learner wrote, in attempt and hint mode. */
+    attempt: text("attempt"),
+    /** Hint mode: the nudge given before the attempt. */
+    hint: text("hint"),
+    correction: json<JournalCorrection>("correction"),
+    createdAt: timestampMs("created_at").notNull(),
+  },
+  (t) => [index("je_user_date").on(t.userId, t.entryDate, t.position)],
 );

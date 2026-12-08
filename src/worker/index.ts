@@ -57,17 +57,30 @@ function ttsFrom(env: Env): Tts | null {
   });
 }
 
+/** Mistral Medium through the gateway's Mistral route, for journal correction. Falls back to the main model. */
+function journalAiFrom(env: Env, fallback: Ai | null): Ai | null {
+  if (!env.MISTRAL_API_KEY || !env.JOURNAL_URL || !env.MODEL_JOURNAL) return fallback;
+  return createGatewayAi({
+    baseUrl: env.JOURNAL_URL,
+    apiKey: env.MISTRAL_API_KEY,
+    model: env.MODEL_JOURNAL,
+    headers: env.AI_API_KEY ? { "cf-aig-authorization": `Bearer ${env.AI_API_KEY}` } : {},
+  });
+}
+
 export function cloudflareCtx(env: Env, ec: ExecutionContext): Ctx {
   const db = drizzle(env.DB, { schema });
   // D1 has no interactive transactions; a batch is atomic.
   const tx = ((queries) => db.batch(queries as never)) as Tx;
+  const ai = aiFrom(env);
   return {
     db,
     tx,
     kv: kvFrom(env.SESSIONS),
     storage: storageFrom(env.UPLOADS),
     web: { readArticle: (url) => readArticle(url) },
-    ai: aiFrom(env),
+    ai,
+    journalAi: journalAiFrom(env, ai),
     tts: ttsFrom(env),
     defer: (task) => ec.waitUntil(task().catch((err) => console.error("deferred task failed", err))),
     clientIp: (req) => req.headers.get("cf-connecting-ip"),

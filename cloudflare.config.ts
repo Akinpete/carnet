@@ -33,6 +33,9 @@ export default defineConfig({
       TTS_URL: bindings.text("https://gateway.ai.cloudflare.com/v1/9ebc4fa7833606b683719ffe4716936b/carnet/mistral/v1/audio/speech"),
       MODEL_TTS: bindings.text("voxtral-mini-tts-3-0"),
       TTS_VOICE: bindings.text("voice_3137"),
+      // The journal (M4): Mistral Medium, through the same gateway route. Better French where it matters most.
+      JOURNAL_URL: bindings.text("https://gateway.ai.cloudflare.com/v1/9ebc4fa7833606b683719ffe4716936b/carnet/mistral/v1"),
+      MODEL_JOURNAL: bindings.text("mistral-medium-latest"),
     },
   },
 });

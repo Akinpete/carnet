@@ -138,3 +138,31 @@ export type SpeakingStats = {
     createdAt: number;
   }[];
 };
+
+/** One fix inside a journal attempt: the wrong words, struck through, and what replaces them. */
+export type JournalFix = { wrong: string; right: string };
+
+export type JournalCorrection = {
+  fixes: JournalFix[];
+  /** The mechanism behind the main fix, for the rule under the line. */
+  explanation: string | null;
+  /** Words this line put in the pool (or pulled forward), for the note and the undo. */
+  added: { wordId: string; lemma: string; isNew: boolean }[];
+};
+
+export type JournalLine = {
+  id: string;
+  position: number;
+  english: string;
+  french: string | null;
+  mode: "attempt" | "hint" | "reveal";
+  attempt: string | null;
+  hint: string | null;
+  correction: JournalCorrection | null;
+};
+
+/** GET /journal/:date */
+export type JournalDay = { date: string; lines: JournalLine[] };
+
+/** GET /journal: the days written, newest first. */
+export type JournalIndex = { days: { date: string; lines: number; fixes: number }[] };

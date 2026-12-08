@@ -7,6 +7,7 @@ import { notFound, onError } from "./middleware/onError.ts";
 import { audioRoutes } from "./routes/audio.ts";
 import { auth } from "./routes/auth.ts";
 import { dumpRoutes } from "./routes/dumps.ts";
+import { journalRoutes } from "./routes/journal.ts";
 import { me } from "./routes/me.ts";
 import { sessionRoutes } from "./routes/sessions.ts";
 import { statsRoutes } from "./routes/stats.ts";
@@ -19,7 +20,8 @@ const api = new Hono<AppEnv>()
   .route("/sessions", sessionRoutes)
   .route("/transcribe", transcribeRoutes)
   .route("/audio", audioRoutes)
-  .route("/stats", statsRoutes);
+  .route("/stats", statsRoutes)
+  .route("/journal", journalRoutes);
 
 export const app = new Hono<AppEnv>()
   .use(requestId())

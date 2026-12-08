@@ -19,6 +19,8 @@ export type ChatRequest<T> = {
   image?: { mediaType: string; base64: string };
   /** Cap on the reply's length. Set it: Workers AI otherwise stops at 256 tokens. */
   maxTokens?: number;
+  /** Personal text (the journal): never served from, or stored in, the gateway's cache. */
+  noCache?: boolean;
 };
 
 export type TranscribeRequest = {
@@ -127,7 +129,7 @@ export function createGatewayAi(config: GatewayConfig): Ai {
     },
 
 
-    async chat({ route, system, user, image, schema, cacheTtlSeconds, timeoutMs = 25_000, maxTokens = 1024 }) {
+    async chat({ route, system, user, image, schema, cacheTtlSeconds, timeoutMs = 25_000, maxTokens = 1024, noCache }) {
       const body = JSON.stringify({
         model: config.model,
         messages: [
@@ -149,11 +151,15 @@ export function createGatewayAi(config: GatewayConfig): Ai {
       const headers: Record<string, string> = {
         "content-type": "application/json",
         // Cloudflare AI Gateway caching; other providers ignore it.
-        ...(cacheTtlSeconds ? { "cf-aig-cache-ttl": String(cacheTtlSeconds) } : {}),
+        ...(cacheTtlSeconds && !noCache ? { "cf-aig-cache-ttl": String(cacheTtlSeconds) } : {}),
+        ...(noCache ? { "cf-aig-skip-cache": "true" } : {}),
       };
       const res = await send(`${base}/chat/completions`, { method: "POST", headers, body }, route, timeoutMs);
-      const reply = (await res.json()) as { choices?: { message?: { content?: string } }[] };
-      const content = reply.choices?.[0]?.message?.content;
+      type Chunk = { type?: string; text?: string };
+      const reply = (await res.json()) as { choices?: { message?: { content?: string | Chunk[] } }[] };
+      const raw = reply.choices?.[0]?.message?.content;
+      // Some providers (Mistral) may send content as chunks; only the text ones are the answer.
+      const content = Array.isArray(raw) ? raw.filter((c) => c.type === "text").map((c) => c.text ?? "").join("") : raw;
       if (!content) throw new AiError("The model returned an empty reply.", true);
       const parsed = schema.safeParse(parseJson(content));
       if (!parsed.success) throw new AiError(`The model's reply didn't match the expected shape: ${parsed.error.message}`, true);

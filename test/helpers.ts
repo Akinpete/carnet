@@ -20,7 +20,7 @@ export async function request(path: string, init: Init = {}, ai: Ai | null = nul
   const ec = createExecutionContext();
   const real = cloudflareCtx(env, ec);
   // Never the real voice or model in tests: both would read the keys in .dev.vars.
-  const ctx = { ...real, ai, tts, web: web ?? real.web };
+  const ctx = { ...real, ai, journalAi: ai, tts, web: web ?? real.web };
   const res = await app.fetch(
     new Request(`https://carnet.test/api${path}`, {
       method: init.method ?? (init.body === undefined && !init.form ? "GET" : "POST"),
@@ -67,7 +67,7 @@ export function fakeAi(
   /** Transcripts, keyed by the recording's bytes as text. */
   speech: Record<string, string> = {},
   /** Replies for other routes (grade, generate), from the request's user text. Throw to fail the call. */
-  handlers: Partial<Record<ChatRequest<unknown>["route"], (user: string) => unknown>> = {},
+  handlers: Partial<Record<ChatRequest<unknown>["route"], (user: string, system: string) => unknown>> = {},
 ): Ai & { calls: string[]; routes: string[] } {
   const calls: string[] = [];
   const routes: string[] = [];
@@ -85,7 +85,7 @@ export function fakeAi(
       calls.push(req.user);
       routes.push(req.route);
       const handler = handlers[req.route];
-      if (handler) return req.schema.parse(handler(req.user));
+      if (handler) return req.schema.parse(handler(req.user, req.system));
       if (req.route === "extract") {
         const key = req.image ? `image:${atob(req.image.base64)}` : req.user;
         if (req.image) calls[calls.length - 1] = key;

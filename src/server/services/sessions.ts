@@ -2,7 +2,7 @@
 // (rungs 1–3); the model-generated, balanced session arrives with M3. Rung 3
 // shows the sentence the learner met the word in, or, failing that, a short
 // example generated once and kept on the shared word.
-import { and, asc, count, desc, eq, gt, inArray, isNull, lte, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { z } from "zod";
 import { dumpCandidates, reviews, userWords, words } from "../../db/schema.sqlite.ts";
@@ -61,9 +61,10 @@ export async function selectSessionWords(db: Db, userId: string, today: string) 
     .orderBy(asc(userWords.dueOn), asc(userWords.createdAt))
     .limit(MAX_DUE - leeches.length);
 
+  // Words the journal showed the learner lacks come first among new words (M4).
   const fresh = await base()
     .where(and(eq(userWords.userId, userId), eq(userWords.reps, 0), eq(userWords.lapses, 0), lte(userWords.dueOn, today)))
-    .orderBy(asc(userWords.createdAt))
+    .orderBy(desc(sql`${userWords.origin} = 'journal'`), asc(userWords.createdAt))
     .limit(MAX_NEW);
 
   return [...leeches, ...due, ...fresh];

@@ -61,6 +61,8 @@ export type Ctx = {
   web: Web;
   /** `null` when no model is configured: features that need one degrade, never crash. */
   ai: Ai | null;
+  /** The journal's model: stronger French, little volume. Falls back to `ai` when not configured. */
+  journalAi: Ai | null;
   /** `null` when no voice is configured: cards just have no audio. */
   tts: Tts | null;
   defer: Defer;
