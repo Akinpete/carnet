@@ -83,17 +83,21 @@ describe("schedule: properties", () => {
   }
 
   it("ease never drops below the floor, intervals never pass the cap, rung stays in 1..5", () => {
+    // Checked in plain code and asserted once: 100,000 expect() calls were slow
+    // enough to time out on a busy machine (2026-12-08), not wrong.
+    const broken: string[] = [];
+    let n = 0;
     for (const grades of sequences(500, 40)) {
       let s = NEW_WORD;
       for (const g of grades) {
         s = schedule(s, g);
-        expect(s.ease).toBeGreaterThanOrEqual(EASE_FLOOR);
-        expect(s.intervalDays).toBeGreaterThanOrEqual(1);
-        expect(s.intervalDays).toBeLessThanOrEqual(MAX_INTERVAL);
-        expect(s.rung).toBeGreaterThanOrEqual(1);
-        expect(s.rung).toBeLessThanOrEqual(5);
+        if (s.ease < EASE_FLOOR || s.intervalDays < 1 || s.intervalDays > MAX_INTERVAL || s.rung < 1 || s.rung > 5) {
+          broken.push(`sequence ${n}: ${JSON.stringify(s)}`);
+        }
       }
+      n++;
     }
+    expect(broken).toEqual([]);
   });
 
   it("a word that always passes reaches rung 5 and the interval cap", () => {
