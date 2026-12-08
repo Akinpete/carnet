@@ -290,6 +290,15 @@ export const sessionRoutes = new Hono<AppEnv>()
         edited: body.mode === "spoken" && body.edited === true,
         answerMode: isSpeaking(card) ? (body.skipped ? "skipped" : (body.mode ?? "typed")) : null,
         askedFor: card.type === "inflection" ? constraintKey(card.tense, card.person) : null,
+        diagnosis:
+          judged && !body.skipped && !body.dontKnow
+            ? {
+                explanation: judged.explanation,
+                corrected: judged.corrected ?? null,
+                mixedUpWith: judged.mixedUpWith ?? null,
+                meaning: judged.meaning || null,
+              }
+            : null,
         latencyMs: body.latencyMs ?? null,
         createdAt: Date.now(),
       }),

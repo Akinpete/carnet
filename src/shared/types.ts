@@ -112,3 +112,29 @@ export type AnswerResult = {
     example: { fr: string; en: string } | null;
   };
 };
+
+type ModeCounts = { spoken: number; typed: number; skipped: number };
+
+/** GET /stats/speaking: the M3 gate, measured. */
+export type SpeakingStats = {
+  /** Consecutive sessions (newest first) with every speaking card answered aloud. */
+  gate: { streak: number; needed: number };
+  total: ModeCounts;
+  /** Skips split by time of day: uniform avoidance and evening-only avoidance need different fixes. */
+  byPart: { morning: ModeCounts; afternoon: ModeCounts; evening: ModeCounts };
+  /** Share of spoken answers whose transcript was changed by hand. */
+  editedShare: number | null;
+  contested: number;
+  /** The latest model-graded answers that weren't a clean pass, with what the learner was told. */
+  diagnoses: {
+    id: string;
+    lemma: string;
+    rung: number;
+    answer: string;
+    grade: number;
+    errorKind: string | null;
+    diagnosis: { explanation: string | null; corrected: string | null; mixedUpWith: string | null; meaning: string | null };
+    contested: boolean;
+    createdAt: number;
+  }[];
+};

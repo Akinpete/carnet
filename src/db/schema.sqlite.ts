@@ -122,6 +122,10 @@ export const reviews = sqliteTable(
     answerMode: text("answer_mode", { enum: ["spoken", "typed", "skipped"] }),
     /** Rung 5: the tense and person asked for ("passe_compose|nous"); the next card picks the least-practised. */
     askedFor: text("asked_for"),
+    /** What the learner was told, for the M3 spot-check and calibration: model-graded answers only. */
+    diagnosis: json<{ explanation: string | null; corrected: string | null; mixedUpWith: string | null; meaning: string | null }>(
+      "diagnosis",
+    ),
     latencyMs: integer("latency_ms"),
     createdAt: timestampMs("created_at").notNull(),
   },

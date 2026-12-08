@@ -9,6 +9,7 @@ import { auth } from "./routes/auth.ts";
 import { dumpRoutes } from "./routes/dumps.ts";
 import { me } from "./routes/me.ts";
 import { sessionRoutes } from "./routes/sessions.ts";
+import { statsRoutes } from "./routes/stats.ts";
 import { transcribeRoutes } from "./routes/transcribe.ts";
 
 const api = new Hono<AppEnv>()
@@ -17,7 +18,8 @@ const api = new Hono<AppEnv>()
   .route("/dumps", dumpRoutes)
   .route("/sessions", sessionRoutes)
   .route("/transcribe", transcribeRoutes)
-  .route("/audio", audioRoutes);
+  .route("/audio", audioRoutes)
+  .route("/stats", statsRoutes);
 
 export const app = new Hono<AppEnv>()
   .use(requestId())

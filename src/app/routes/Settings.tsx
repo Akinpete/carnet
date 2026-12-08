@@ -1,4 +1,4 @@
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { Button } from "../components/Button.tsx";
 import { useToast } from "../components/Toast.tsx";
 import { useLogout, useMe } from "../lib/session.ts";
@@ -39,6 +39,16 @@ export default function Settings() {
             <span>{me?.timezone}</span>
           </div>
         </div>
+      </section>
+
+      <section className={s.section} aria-labelledby="progress-label">
+        <h2 id="progress-label" className={s.label}>
+          Progress
+        </h2>
+        <Link to="/settings/speaking" className={s.rowLink}>
+          <span>Speaking check</span>
+          <span>The M3 gate, measured →</span>
+        </Link>
       </section>
 
       <Button onClick={signOut} disabled={logout.isPending}>

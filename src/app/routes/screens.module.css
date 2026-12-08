@@ -367,3 +367,77 @@
 .inboxRow > div {
   min-width: 0;
 }
+
+/* ---------- Settings → Speaking check ---------- */
+.rowLink {
+  min-height: var(--touch);
+  padding: 14px 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-card);
+  background: var(--paper-raised);
+  color: var(--ink);
+  text-decoration: none;
+  font-size: 15px;
+}
+
+.rowLink > :last-child {
+  color: var(--accent);
+  font-size: 14px;
+}
+
+.back {
+  min-height: var(--touch);
+  display: inline-flex;
+  align-items: center;
+  font-size: 14px;
+  color: var(--ink-muted);
+  text-decoration: none;
+}
+
+.meterBar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--line-soft);
+  display: flex;
+}
+
+.meterBar > span {
+  border-radius: 3px;
+  background: var(--accent);
+}
+
+.checkRow {
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-card);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.checkButtons {
+  margin-top: 6px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.checkButton {
+  min-height: var(--touch);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--paper);
+  font-size: 14px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.checkButton[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+  color: var(--ink);
+}
