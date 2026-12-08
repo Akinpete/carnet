@@ -7,6 +7,7 @@ import type { AnswerResult } from "../../shared/types.ts";
 import { Button } from "../components/Button.tsx";
 import { api, unwrap } from "../lib/api.ts";
 import s from "./Player.module.css";
+import { ListenButton } from "./sound.tsx";
 
 type Props = {
   card: Extract<Card, { type: "comprehension" | "production" }>;
@@ -54,6 +55,7 @@ export function Correction({ card, answer, result, sessionId, progress, onContin
             {answer}
           </p>
           <hr className={s.rule} />
+          <ListenButton wordId={card.wordId} label={`Hear ${card.lemma}`} />
           {production ? (
             <>
               <p className={s.monoSmall}>{j?.corrected ? "A way to say it" : `${card.lemma} means`}</p>

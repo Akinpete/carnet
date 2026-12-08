@@ -5,7 +5,7 @@
 import type { BatchItem } from "drizzle-orm/batch";
 import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core";
 import type * as schema from "../db/schema.sqlite.ts";
-import type { Ai } from "./ai.ts";
+import type { Ai, Tts } from "./ai.ts";
 
 /**
  * Database handle. SQLite (D1) only until the Postgres target lands in M6.
@@ -61,6 +61,8 @@ export type Ctx = {
   web: Web;
   /** `null` when no model is configured: features that need one degrade, never crash. */
   ai: Ai | null;
+  /** `null` when no voice is configured: cards just have no audio. */
+  tts: Tts | null;
   defer: Defer;
   /** The caller's IP as the platform reports it, for per-IP rate limits. */
   clientIp: (req: Request) => string | null;

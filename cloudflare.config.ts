@@ -28,6 +28,11 @@ export default defineConfig({
       AI_GATEWAY_ID: bindings.text("carnet"),
       MODEL_CHAT: bindings.text("@cf/mistralai/mistral-small-3.1-24b-instruct"),
       MODEL_TRANSCRIBE: bindings.text("@cf/openai/whisper-large-v3-turbo"),
+      // The voice (M3): Mistral's Voxtral through the gateway's Mistral route. Manon, chosen by ear.
+      MISTRAL_API_KEY: bindings.secret(),
+      TTS_URL: bindings.text("https://gateway.ai.cloudflare.com/v1/9ebc4fa7833606b683719ffe4716936b/carnet/mistral/v1/audio/speech"),
+      MODEL_TTS: bindings.text("voxtral-mini-tts-3-0"),
+      TTS_VOICE: bindings.text("voice_3137"),
     },
   },
 });

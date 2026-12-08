@@ -2,7 +2,7 @@
 // platform. Static assets are served before this runs; only /api/* reaches it.
 import { drizzle } from "drizzle-orm/d1";
 import * as schema from "../db/schema.sqlite.ts";
-import { createGatewayAi, type Ai } from "../server/ai.ts";
+import { createGatewayAi, createMistralTts, type Ai, type Tts } from "../server/ai.ts";
 import { app } from "../server/app.ts";
 import type { Ctx, Kv, Storage, Tx } from "../server/ctx.ts";
 import { parseCost } from "../server/lib/password.ts";
@@ -45,6 +45,18 @@ function aiFrom(env: Env): Ai | null {
   });
 }
 
+/** Mistral's voice, through the gateway's Mistral route (an authenticated gateway wants our token too). */
+function ttsFrom(env: Env): Tts | null {
+  if (!env.MISTRAL_API_KEY || !env.TTS_URL || !env.MODEL_TTS || !env.TTS_VOICE) return null;
+  return createMistralTts({
+    url: env.TTS_URL,
+    apiKey: env.MISTRAL_API_KEY,
+    model: env.MODEL_TTS,
+    voice: env.TTS_VOICE,
+    headers: env.AI_API_KEY ? { "cf-aig-authorization": `Bearer ${env.AI_API_KEY}` } : {},
+  });
+}
+
 export function cloudflareCtx(env: Env, ec: ExecutionContext): Ctx {
   const db = drizzle(env.DB, { schema });
   // D1 has no interactive transactions; a batch is atomic.
@@ -56,6 +68,7 @@ export function cloudflareCtx(env: Env, ec: ExecutionContext): Ctx {
     storage: storageFrom(env.UPLOADS),
     web: { readArticle: (url) => readArticle(url) },
     ai: aiFrom(env),
+    tts: ttsFrom(env),
     defer: (task) => ec.waitUntil(task().catch((err) => console.error("deferred task failed", err))),
     clientIp: (req) => req.headers.get("cf-connecting-ip"),
     config: { passwordCost: parseCost(env.PASSWORD_HASH_COST) },

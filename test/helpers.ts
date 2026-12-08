@@ -1,7 +1,7 @@
 // Calls the app directly (not through SELF) so a test can swap the model for
 // a fake, while keeping the real local D1 and KV from cloudflare.config.ts.
 import { createExecutionContext, env, waitOnExecutionContext } from "cloudflare:test";
-import type { Ai, ChatRequest } from "../src/server/ai.ts";
+import { AiError, type Ai, type ChatRequest, type Tts } from "../src/server/ai.ts";
 import type { Web } from "../src/server/ctx.ts";
 import { app } from "../src/server/app.ts";
 import { cloudflareCtx } from "../src/worker/index.ts";
@@ -16,10 +16,11 @@ export type Client = {
 };
 
 /** Sends one request and waits for its deferred work (enrichment) to finish. */
-export async function request(path: string, init: Init = {}, ai: Ai | null = null, web?: Web): Promise<Response> {
+export async function request(path: string, init: Init = {}, ai: Ai | null = null, web?: Web, tts: Tts | null = null): Promise<Response> {
   const ec = createExecutionContext();
   const real = cloudflareCtx(env, ec);
-  const ctx = { ...real, ai, web: web ?? real.web };
+  // Never the real voice or model in tests: both would read the keys in .dev.vars.
+  const ctx = { ...real, ai, tts, web: web ?? real.web };
   const res = await app.fetch(
     new Request(`https://carnet.test/api${path}`, {
       method: init.method ?? (init.body === undefined && !init.form ? "GET" : "POST"),
@@ -38,14 +39,14 @@ export async function request(path: string, init: Init = {}, ai: Ai | null = nul
 }
 
 /** A fresh signed-up learner whose requests carry their session cookie. */
-export async function newLearner(ai: Ai | null, timezone = "UTC", web?: Web): Promise<Client> {
+export async function newLearner(ai: Ai | null, timezone = "UTC", web?: Web, tts: Tts | null = null): Promise<Client> {
   const email = `learner-${crypto.randomUUID()}@example.com`;
   const res = await request("/auth/signup", { body: { email, password: "un mot de passe", timezone } });
   if (res.status !== 201) throw new Error(`signup failed: ${res.status} ${await res.text()}`);
   const cookie = (res.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
   return {
     cookie,
-    call: (path, init = {}) => request(path, { ...init, headers: { cookie, ...init.headers } }, ai, web),
+    call: (path, init = {}) => request(path, { ...init, headers: { cookie, ...init.headers } }, ai, web, tts),
   };
 }
 
@@ -108,6 +109,20 @@ export function fakeWeb(pages: Record<string, Awaited<ReturnType<Web["readArticl
     async readArticle(url) {
       reads.push(url);
       return pages[url] ?? { ok: false, reason: "not_found" };
+    },
+  };
+}
+
+/** A voice that "says" the text as its own bytes, and counts what it was asked to say. */
+export function fakeTts(fail = false): Tts & { said: string[] } {
+  const said: string[] = [];
+  return {
+    voice: "test_voice",
+    said,
+    async speak(text) {
+      said.push(text);
+      if (fail) throw new AiError("The voice returned 503.", true);
+      return { bytes: new TextEncoder().encode(`mp3:${text}`), mediaType: "audio/mpeg" };
     },
   };
 }

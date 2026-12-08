@@ -15,6 +15,7 @@ import { posLabel } from "../lib/labels.ts";
 import { isPlaySlot, useAnswer, useCompleteSession, useStartSession } from "../lib/review.ts";
 import { Correction } from "./Correction.tsx";
 import s from "./Player.module.css";
+import { ListenButton, SoundProvider, useSound } from "./sound.tsx";
 import { ProductionView, type SpokenAnswer } from "./Speaking.tsx";
 
 const PASS_ADVANCE_MS = 600;
@@ -33,7 +34,17 @@ const needsCorrection = (shown: Shown) => !!shown.result && (!shown.result.corre
 type Given = LocalAnswer | (SpokenAnswer & { text: string }) | { skipped: true };
 
 export default function Player() {
+  return (
+    <SoundProvider>
+      <Session />
+    </SoundProvider>
+  );
+}
+
+function Session() {
   const navigate = useNavigate();
+  const sound = useSound();
+  const [autoBlocked, setAutoBlocked] = useState(false);
   const [params] = useSearchParams();
   const requested = params.get("slot");
   const slot = isPlaySlot(requested) ? requested : "morning";
@@ -86,6 +97,31 @@ export default function Player() {
   }, []);
 
   const card: Card | undefined = session?.cards[index];
+  const nextCard: Card | undefined = session?.cards[index + 1];
+
+  // Audio: the French plays once when a recognition card opens; the next card's clip loads meanwhile.
+  useEffect(() => {
+    if (!card) return;
+    setAutoBlocked(false);
+    sound.preload(card.wordId);
+    if (nextCard) sound.preload(nextCard.wordId);
+    if (card.type === "recognition") {
+      void sound.play(card.wordId).then((played) => setAutoBlocked(!played));
+    }
+  }, [card?.wordId]);
+
+  // Space replays the word, except while typing.
+  useEffect(() => {
+    if (!card) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== " " || (e.target instanceof HTMLElement && e.target.closest("input, textarea, button"))) return;
+      if (card.type === "recall" && !shown) return; // the French is the answer
+      e.preventDefault();
+      void sound.play(card.wordId);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [card, shown, sound]);
 
   const advance = useCallback(() => {
     if (advanceTimer.current) clearTimeout(advanceTimer.current);
@@ -244,7 +280,7 @@ export default function Player() {
 
       <main className={s.stage}>
         {card.type === "recognition" ? (
-          <RecognitionView key={card.wordId} card={card} shown={shown} onAnswer={submit} onContinue={advance} />
+          <RecognitionView key={card.wordId} card={card} shown={shown} onAnswer={submit} onContinue={advance} autoBlocked={autoBlocked} />
         ) : card.type === "recall" ? (
           <RecallView key={card.wordId} card={card} shown={shown} onAnswer={submit} onContinue={advance} />
         ) : card.type === "production" ? (
@@ -321,7 +357,13 @@ function Verdict({ shown, note, onContinue }: { shown: Shown; note: string | nul
   );
 }
 
-function RecognitionView({ card, shown, onAnswer, onContinue }: ViewProps<Extract<Card, { type: "recognition" }>>) {
+function RecognitionView({
+  card,
+  shown,
+  onAnswer,
+  onContinue,
+  autoBlocked,
+}: ViewProps<Extract<Card, { type: "recognition" }>> & { autoBlocked: boolean }) {
   // Keys 1–4 choose, before an answer is given.
   useEffect(() => {
     if (shown) return;
@@ -343,6 +385,7 @@ function RecognitionView({ card, shown, onAnswer, onContinue }: ViewProps<Extrac
         <p className={s.word} lang="fr">
           {card.prompt}
         </p>
+        <ListenButton wordId={card.wordId} blocked={autoBlocked} />
         <hr className={s.rule} />
         <p className={s.ask}>What does it mean?</p>
         <div className={s.choices}>
@@ -531,6 +574,7 @@ function ComprehensionView({ card, shown, judging, error, onAnswer, onContinue }
         <p className={s.ask}>
           What does <strong lang="fr">{shownForm}</strong> mean here?
         </p>
+        <ListenButton wordId={card.wordId} label={`Hear ${card.lemma}`} />
         <form className={s.recallForm} onSubmit={submit}>
           <label htmlFor="meaning" className="visually-hidden">
             The meaning, in English

@@ -6,6 +6,7 @@ import type { ProductionCard } from "../../shared/cards.ts";
 import { Button } from "../components/Button.tsx";
 import { useSpeech } from "../lib/speech.ts";
 import s from "./Player.module.css";
+import { ListenButton } from "./sound.tsx";
 
 export type SpokenAnswer = { text: string; mode: "spoken" | "typed"; edited: boolean };
 
@@ -89,6 +90,7 @@ export function ProductionView({ card, judging, error, onSend, onSkip }: Props) 
           {card.lemma}
         </p>
         <p className={s.speakMeaning}>{card.translation}</p>
+        <ListenButton wordId={card.wordId} label="Hear it first" />
       </div>
 
       {showField ? (

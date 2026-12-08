@@ -161,3 +161,54 @@ export function createGatewayAi(config: GatewayConfig): Ai {
     },
   };
 }
+
+/** Text to speech. One clip per word, made once (hard rule 9), so this is called rarely. */
+export interface Tts {
+  /** Which voice: part of the storage key, so a change of voice never serves the old clips. */
+  readonly voice: string;
+  speak(text: string): Promise<{ bytes: Uint8Array; mediaType: string }>;
+}
+
+export type MistralTtsConfig = {
+  /** Mistral's `/v1/audio/speech`, through the AI Gateway's provider route when hosted. */
+  url: string;
+  apiKey: string;
+  model: string;
+  voice: string;
+  /** Extra headers, e.g. `cf-aig-authorization` for an authenticated gateway. */
+  headers?: Record<string, string>;
+  fetch?: typeof fetch;
+};
+
+/** Mistral's speech API (Voxtral): JSON in, base64 MP3 back in `audio_data`. */
+export function createMistralTts(config: MistralTtsConfig): Tts {
+  const doFetch = config.fetch ?? fetch;
+  return {
+    voice: config.voice,
+    async speak(text) {
+      let res: Response;
+      try {
+        res = await doFetch(config.url, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${config.apiKey}`,
+            "cf-aig-metadata": JSON.stringify({ route: "speak" }),
+            ...config.headers,
+          },
+          body: JSON.stringify({ model: config.model, input: text, voice_id: config.voice, response_format: "mp3" }),
+          signal: AbortSignal.timeout(10_000),
+        });
+      } catch (err) {
+        throw new AiError(`The voice didn't answer in time (${String(err)}).`, true);
+      }
+      if (!res.ok) {
+        const detail = (await res.text().catch(() => "")).slice(0, 300);
+        throw new AiError(`The voice returned ${res.status}: ${detail}`, res.status >= 500 || res.status === 429);
+      }
+      const body = (await res.json()) as { audio_data?: string };
+      if (!body.audio_data) throw new AiError("The voice returned no audio.", true);
+      return { bytes: new Uint8Array(Buffer.from(body.audio_data, "base64")), mediaType: "audio/mpeg" };
+    },
+  };
+}
