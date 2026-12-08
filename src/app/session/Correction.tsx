@@ -10,7 +10,7 @@ import s from "./Player.module.css";
 import { ListenButton } from "./sound.tsx";
 
 type Props = {
-  card: Extract<Card, { type: "comprehension" | "production" | "inflection" }>;
+  card: Extract<Card, { type: "comprehension" | "listening" | "production" | "inflection" }>;
   answer: string;
   result: AnswerResult;
   sessionId: string;

@@ -68,7 +68,7 @@ export function judgementFrom(reply: z.infer<typeof gradeReply>, fallbackMeaning
 /** One model call. Throws `AiError`; the caller records nothing, so the card can be tried again. */
 export async function gradeComprehension(
   ctx: Ctx & { ai: NonNullable<Ctx["ai"]> },
-  card: ComprehensionCard,
+  card: Pick<ComprehensionCard, "prompt" | "form" | "lemma">,
   translation: string,
   answer: string,
 ): Promise<Judgement> {

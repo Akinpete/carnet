@@ -103,10 +103,12 @@ function Session() {
   useEffect(() => {
     if (!card) return;
     setAutoBlocked(false);
-    sound.preload(card.wordId);
-    if (nextCard) sound.preload(nextCard.wordId);
-    if (card.type === "recognition") {
-      void sound.play(card.wordId).then((played) => setAutoBlocked(!played));
+    const clipOf = (c: Card) => (c.type === "listening" ? `${c.wordId}/example` : c.wordId);
+    sound.preload(clipOf(card));
+    if (nextCard) sound.preload(clipOf(nextCard));
+    if (card.type === "recognition" || card.type === "listening") {
+      const clip = card.type === "listening" ? `${card.wordId}/example` : card.wordId;
+      void sound.play(clip).then((played) => setAutoBlocked(!played));
     }
   }, [card?.wordId]);
 
@@ -117,7 +119,7 @@ function Session() {
       if (e.key !== " " || (e.target instanceof HTMLElement && e.target.closest("input, textarea, button"))) return;
       if ((card.type === "recall" || card.type === "fill") && !shown) return; // the French is the answer
       e.preventDefault();
-      void sound.play(card.wordId);
+      void sound.play(card.type === "listening" ? `${card.wordId}/example` : card.wordId);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -240,7 +242,12 @@ function Session() {
 
   const progress = `${practice ? "Practice" : "Today"} · ${index + 1} of ${session.cards.length}`;
 
-  if (shown && needsCorrection(shown) && shown.result && (card.type === "comprehension" || card.type === "production" || card.type === "inflection")) {
+  if (
+    shown &&
+    needsCorrection(shown) &&
+    shown.result &&
+    (card.type === "comprehension" || card.type === "listening" || card.type === "production" || card.type === "inflection")
+  ) {
     return (
       <div className={`${s.player} ${s.warm}`}>
         <Correction
@@ -283,6 +290,17 @@ function Session() {
           <RecognitionView key={card.wordId} card={card} shown={shown} onAnswer={submit} onContinue={advance} autoBlocked={autoBlocked} />
         ) : card.type === "recall" ? (
           <RecallView key={card.wordId} card={card} shown={shown} onAnswer={submit} onContinue={advance} />
+        ) : card.type === "listening" ? (
+          <ListeningView
+            key={card.wordId}
+            card={card}
+            shown={shown}
+            judging={judging}
+            error={judgeError}
+            autoBlocked={autoBlocked}
+            onAnswer={submit}
+            onContinue={advance}
+          />
         ) : card.type === "fill" ? (
           <FillView key={card.wordId} card={card} shown={shown} onAnswer={submit} onContinue={advance} />
         ) : card.type === "contrast" ? (
@@ -481,6 +499,82 @@ function RecallView({ card, shown, onAnswer, onContinue }: ViewProps<Extract<Car
   );
 }
 
+/** Rung 3 by ear: the sentence is heard, not read, until the answer is in. */
+function ListeningView({
+  card,
+  shown,
+  judging,
+  error,
+  autoBlocked,
+  onAnswer,
+  onContinue,
+}: ViewProps<Extract<Card, { type: "listening" }>> & { judging: boolean; error: string | null; autoBlocked: boolean }) {
+  const [text, setText] = useState("");
+  const sound = useSound();
+  // No voice (not configured, or it failed): read the sentence instead, so the card still works.
+  const noAudio = sound.silent.has(`${card.wordId}/example`);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (text.trim() && !judging) onAnswer({ text });
+  };
+  return (
+    <>
+      <section className={s.card} aria-label="Listening card" aria-busy={judging || undefined}>
+        <div className={s.cardHead}>
+          <span className={s.monoSmall}>{posLabel(card.pos, card.gender)}</span>
+          <span className={s.monoSmall}>Rung 3 · Listening</span>
+        </div>
+        <p className={s.ask} style={{ marginTop: 24 }}>
+          Listen. What does it mean?
+        </p>
+        <ListenButton wordId={`${card.wordId}/example`} label="Play the sentence" blocked={autoBlocked} big />
+        {shown || noAudio ? (
+          <blockquote className={s.sentence} lang="fr">
+            « {highlight(card.prompt, card.form)} »
+          </blockquote>
+        ) : (
+          <p className={s.gloss}>The sentence uses a word you're learning. Play it as often as you like.</p>
+        )}
+        {noAudio && !shown ? <p className={s.gloss}>No audio for this one right now: read it instead.</p> : null}
+        <hr className={s.rule} />
+        <form className={s.recallForm} onSubmit={submit}>
+          <label htmlFor="heard" className="visually-hidden">
+            What it means, in English
+          </label>
+          <input
+            id="heard"
+            className={s.meaningInput}
+            lang="en"
+            autoComplete="off"
+            enterKeyHint="go"
+            placeholder="What it means, in English"
+            maxLength={300}
+            value={text}
+            readOnly={!!shown || judging}
+            onChange={(e) => setText(e.target.value)}
+          />
+          {!shown ? (
+            <Button type="submit" variant="primary" block disabled={!text.trim() || judging}>
+              {judging ? "Checking…" : error ? "Try again" : "Check"}
+            </Button>
+          ) : null}
+          {error && !judging ? (
+            <p className={s.judgeError} role="alert">
+              {error}
+            </p>
+          ) : null}
+        </form>
+        {shown ? <JudgedVerdict shown={shown} card={card} onContinue={onContinue} /> : null}
+      </section>
+      {!shown && !judging ? (
+        <Button variant="quiet" className={s.dontKnow} onClick={() => onAnswer({ dontKnow: true })}>
+          I didn't catch it
+        </Button>
+      ) : null}
+    </>
+  );
+}
+
 /** Rung 3, the other way round: the learner's own sentence with the word missing. */
 function FillView({ card, shown, onAnswer, onContinue }: ViewProps<Extract<Card, { type: "fill" }>>) {
   const [text, setText] = useState("");
@@ -649,7 +743,15 @@ function highlight(sentence: string, form: string | null) {
   );
 }
 
-function JudgedVerdict({ shown, card, onContinue }: { shown: Shown; card: Extract<Card, { type: "comprehension" }>; onContinue: () => void }) {
+function JudgedVerdict({
+  shown,
+  card,
+  onContinue,
+}: {
+  shown: Shown;
+  card: Extract<Card, { type: "comprehension" | "listening" }>;
+  onContinue: () => void;
+}) {
   const ref = useRef<HTMLButtonElement>(null);
   useEffect(() => ref.current?.focus(), []);
   const close = shown.judged?.close ?? false;

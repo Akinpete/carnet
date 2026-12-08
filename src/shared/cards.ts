@@ -44,6 +44,16 @@ export type FillCard = CardBase & {
   source: "dump" | "example";
 };
 
+/** Rung 3 by ear: a sentence with the word, heard and not shown — what does it mean? */
+export type ListeningCard = CardBase & {
+  rung: 3;
+  type: "listening";
+  /** The sentence (the word's shared example), revealed only after answering. */
+  prompt: string;
+  form: string | null;
+  lemma: string;
+};
+
 /** Rung 3: here is the word in a sentence you met it in — what does it mean here? */
 export type ComprehensionCard = CardBase & {
   rung: 3;
@@ -107,7 +117,15 @@ export type ContrastCard = CardBase & {
   items: { fr: string; en: string; choices: [string, string]; answerIndex: 0 | 1 }[];
 };
 
-export type Card = RecognitionCard | RecallCard | ComprehensionCard | FillCard | ProductionCard | InflectionCard | ContrastCard;
+export type Card =
+  | RecognitionCard
+  | RecallCard
+  | ComprehensionCard
+  | FillCard
+  | ListeningCard
+  | ProductionCard
+  | InflectionCard
+  | ContrastCard;
 
 /** Cards answered by speaking (with "Type it instead" always beside it). */
 export const isSpeaking = (card: Card): card is ProductionCard | InflectionCard =>

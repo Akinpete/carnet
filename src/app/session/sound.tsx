@@ -26,7 +26,9 @@ export function SoundProvider({ children }: { children: ReactNode }) {
   const load = useCallback((wordId: string) => {
     let clip = clips.current.get(wordId);
     if (!clip) {
-      clip = fetch(`/api/audio/${encodeURIComponent(wordId)}`, { credentials: "same-origin" })
+      // "wrd_x" is the word; "wrd_x/example" its example sentence.
+      const path = wordId.split("/").map(encodeURIComponent).join("/");
+      clip = fetch(`/api/audio/${path}`, { credentials: "same-origin" })
         .then(async (res) => (res.ok ? URL.createObjectURL(await res.blob()) : null))
         .catch(() => null);
       clips.current.set(wordId, clip);
@@ -70,19 +72,30 @@ export function useSound(): Sound {
 }
 
 /** The play button. Shows "Tap to listen" when the browser blocked an automatic play. */
-export function ListenButton({ wordId, label = "Listen", blocked = false }: { wordId: string; label?: string; blocked?: boolean }) {
+export function ListenButton({
+  wordId,
+  label = "Listen",
+  blocked = false,
+  big = false,
+}: {
+  wordId: string;
+  label?: string;
+  blocked?: boolean;
+  /** The listening card's main control. */
+  big?: boolean;
+}) {
   const sound = useSound();
   if (sound.silent.has(wordId)) return null;
   const on = sound.playing === wordId;
   return (
     <button
       type="button"
-      className={`${s.listen} ${blocked && !on ? s.listenAsk : ""}`}
+      className={`${s.listen} ${big ? s.listenBig : ""} ${blocked && !on ? s.listenAsk : ""}`}
       onClick={() => void sound.play(wordId)}
       aria-label={`${label}${on ? " (playing)" : ""}`}
       aria-keyshortcuts="Space"
     >
-      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <svg width={big ? 22 : 15} height={big ? 22 : 15} viewBox="0 0 16 16" fill="none" aria-hidden="true">
         <path d="M8.5 2.5 5 5.5H2.5v5H5l3.5 3v-11Z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
         <path d="M11 5.5a3.5 3.5 0 0 1 0 5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
       </svg>

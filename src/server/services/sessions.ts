@@ -125,8 +125,18 @@ const EXAMPLE_BATCH = 3;
  * word so nobody pays for it twice. Failure is fine: those words get a recall
  * card today instead.
  */
+/**
+ * Rung 3 rotates by review count: the gap (0), listening (1), the meaning (2).
+ * Not random, so a session is predictable and each kind comes round.
+ */
+export type RungThreeTurn = "fill" | "listening" | "comprehension";
+export const rungThreeTurn = (reps: number): RungThreeTurn => (["fill", "listening", "comprehension"] as const)[reps % 3]!;
+
 export async function ensureExamples(ctx: Ctx, selected: SelectedWord[]): Promise<SelectedWord[]> {
-  const needs = selected.filter((w) => w.rung >= 3 && !w.sentence && !w.example);
+  // Listening always uses the shared example, never the learner's own sentence (it goes to the voice service).
+  const needs = selected.filter(
+    (w) => !w.example && Math.min(w.rung, MAX_RUNG) === 3 && (!w.sentence || rungThreeTurn(w.reps) === "listening"),
+  );
   if (needs.length === 0 || !ctx.ai) return selected;
   const ai = ctx.ai;
   const batches: SelectedWord[][] = [];
@@ -314,8 +324,9 @@ export function buildCards(
     if (rung >= 4) {
       return { ...base, rung: 4, type: "production", prompt: w.lemma, lemma: w.lemma, translation: w.translation };
     }
-    // Rung 3 alternates by review count: the meaning, then the gap, when the word shows in the sentence.
-    const gap = rung === 3 && sentence?.form && w.reps % 2 === 1 ? splitAtForm(sentence.fr, sentence.form) : null;
+    // Rung 3 rotates by review count: the gap, listening, the meaning (rungThreeTurn).
+    const turn = rungThreeTurn(w.reps);
+    const gap = rung === 3 && turn === "fill" && sentence?.form ? splitAtForm(sentence.fr, sentence.form) : null;
     if (gap && sentence) {
       return {
         ...base,
@@ -327,6 +338,9 @@ export function buildCards(
         translation: w.translation,
         source: sentence.source,
       };
+    }
+    if (rung === 3 && turn === "listening" && w.example) {
+      return { ...base, rung: 3, type: "listening", prompt: w.example.fr, form: w.example.form, lemma: w.lemma };
     }
     if (rung >= 3 && sentence) {
       return { ...base, rung: 3, type: "comprehension", prompt: sentence.fr, form: sentence.form, lemma: w.lemma, source: sentence.source };
