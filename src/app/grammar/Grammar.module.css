@@ -201,3 +201,71 @@
   font-size: 13px;
   color: var(--ink-label);
 }
+
+/* ---------- More drills (M5 add-ons) ---------- */
+.drills {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.drillRow {
+  width: 100%;
+  min-height: var(--touch);
+  padding: 14px 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-card);
+  background: var(--paper-raised);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.drillRow:not(:disabled):hover {
+  border-color: var(--ink-faint);
+}
+
+.drillRow:disabled {
+  cursor: default;
+  background: var(--paper);
+}
+
+.drillRow > span:first-child {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.drillTitle {
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.drillRow:disabled .drillTitle {
+  color: var(--ink-muted);
+}
+
+.drillLine {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--ink-muted);
+}
+
+.drillMeta {
+  flex: 0 0 auto;
+  max-width: 40%;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  text-align: right;
+  color: var(--ink-label);
+}

@@ -209,4 +209,21 @@ export type CurriculumView = {
   drillable: boolean;
   /** The journal's nudge for this stage. */
   journalPrompt: string;
+  /** The add-on drills, and whether the pool can support each yet. */
+  drills: DrillStatus[];
 };
+
+export type DrillKind = "gender" | "transform" | "mistakes" | "collocations";
+
+/** M5's add-on drills. Graded on the device, except transforms. */
+export type DrillCard =
+  | { kind: "gender"; noun: string; answer: "un" | "une"; lemma: string; translation: string }
+  | { kind: "agree"; lemma: string; before: string; after: string; answer: string; en: string }
+  | { kind: "transform"; sentence: string; change: "negative" | "question" | "vous" | "tu"; source: "dump" | "journal" }
+  | { kind: "mistake"; sentence: string; wrong: string[]; corrected: string; explanation: string | null }
+  | { kind: "collocation"; lemma: string; before: string; after: string; choices: string[]; answerIndex: number; en: string };
+
+/** Whether a drill can start, and why not. */
+export type DrillStatus = { kind: DrillKind; available: boolean; note: string };
+
+export type TransformCheck = { verdict: "right" | "close" | "wrong"; suggestion: string; explanation: string | null };

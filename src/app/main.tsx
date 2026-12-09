@@ -28,6 +28,7 @@ const Extract = lazy(() => import("./routes/Extract.tsx"));
 const Journal = lazy(() => import("./journal/Journal.tsx"));
 const JournalEntries = lazy(() => import("./journal/Journal.tsx").then((m) => ({ default: m.JournalEntries })));
 const Grammar = lazy(() => import("./grammar/Grammar.tsx"));
+const Drill = lazy(() => import("./grammar/Drill.tsx"));
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { data: me, isPending } = useMe();
@@ -50,6 +51,8 @@ const router = createBrowserRouter([
   { path: "/review/session", element: <RequireAuth><Suspense><Player /></Suspense></RequireAuth> },
   // So does review-before-commit: its action bar sits where the tab bar would.
   { path: "/inbox/:id", element: <RequireAuth><Suspense><Extract /></Suspense></RequireAuth> },
+  // Grammar's add-on drills: full screen too.
+  { path: "/grammar/drill/:kind", element: <RequireAuth><Suspense><Drill /></Suspense></RequireAuth> },
   {
     element: <RequireAuth><Shell /></RequireAuth>,
     children: [

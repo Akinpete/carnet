@@ -5,6 +5,7 @@ import { useNavigate } from "react-router";
 import type { CurriculumView } from "../../shared/types.ts";
 import { Button } from "../components/Button.tsx";
 import { useCurriculum } from "../lib/curriculum.ts";
+import { DRILLS } from "./Drill.tsx";
 import s from "./Grammar.module.css";
 
 const shortDate = (ms: number) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" }).format(ms);
@@ -95,6 +96,25 @@ function Body({ t }: { t: CurriculumView }) {
 
       {/* The honest bit: never textbook verbs in place of the learner's own. */}
       {shortage ? <p className={s.shortage}>{shortage.message}</p> : null}
+
+      <section className={s.section} aria-labelledby="more">
+        <h2 id="more" className={s.label}>
+          More drills · your own words, no effect on your schedule
+        </h2>
+        <ul className={s.drills}>
+          {t.drills.map((d) => (
+            <li key={d.kind}>
+              <button type="button" className={s.drillRow} disabled={!d.available} onClick={() => navigate(`/grammar/drill/${d.kind}`)}>
+                <span>
+                  <span className={s.drillTitle}>{DRILLS[d.kind].title}</span>
+                  <span className={s.drillLine}>{d.available ? DRILLS[d.kind].line : d.note}</span>
+                </span>
+                <span className={s.drillMeta}>{d.available ? d.note : "Not yet"}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
 
       <section className={s.section} aria-labelledby="stages">
         <h2 id="stages" className={s.label}>
