@@ -52,7 +52,7 @@ export const statsRoutes = new Hono<AppEnv>().use(requireAuth)
           .where(eq(sessionsGenerated.userId, user.id))
           .all()
       )
-        .filter((x) => x.slot !== "practice")
+        .filter((x) => x.slot !== "practice" && x.slot !== "grammar")
         .map((x) => x.id),
     );
     const reviewed = await ctx.db
@@ -107,7 +107,7 @@ export const statsRoutes = new Hono<AppEnv>().use(requireAuth)
   sessions.sort((a, b) => (a.forDate === b.forDate ? order.indexOf(a.slot) - order.indexOf(b.slot) : a.forDate < b.forDate ? 1 : -1));
   let streak = 0;
   for (const s of sessions) {
-    if (s.slot === "practice") continue;
+    if (s.slot === "practice" || s.slot === "grammar") continue;
     const speakingIds = s.cards.filter(isSpeaking).map((k) => k.wordId);
     if (speakingIds.length === 0) continue;
     const answers = spoken.filter((r) => r.sessionId === s.id && speakingIds.includes(r.wordId));

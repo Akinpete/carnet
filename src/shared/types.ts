@@ -81,7 +81,7 @@ export type TodayView = {
 
 export type SessionView = {
   id: string;
-  slot: SessionSlot | "practice";
+  slot: SessionSlot | "practice" | "grammar";
   forDate: string;
   cards: Card[];
   /** Cards already answered, so a reopened session resumes where it stopped. */
@@ -99,6 +99,8 @@ export type AnswerResult = {
   next: { rung: number; intervalDays: number; dueOn: string };
   /** Practice: graded, but the word's schedule didn't move. */
   practice?: true;
+  /** This answer met the grammar stage's gate: the next stage is open. */
+  stageUp?: true;
   /** Translation cards: how each word did, and the correction for EN → FR. */
   translation?: {
     words: { lemma: string; grade: number; errorKind: string | null }[];
@@ -180,4 +182,31 @@ export type JournalStats = {
   entries: { count: number; needed: number; days: { date: string; lines: number }[] };
   /** Words from journal mistakes, and whether each has come up in a daily session yet. */
   words: { seen: number; needed: number; list: { lemma: string; seen: boolean }[] };
+};
+
+/** GET /curriculum: the Grammar tab. */
+export type CurriculumView = {
+  stage: number;
+  total: number;
+  current: {
+    id: number;
+    title: string;
+    short: string;
+    explanation: string;
+    gateLabel: string;
+    done: number;
+    needed: number;
+    /** The last stage's gate is met: the sequence is complete. */
+    finished: boolean;
+  };
+  stages: { id: number; title: string; state: "done" | "current" | "locked" }[];
+  /** Sentences built from the learner's own verbs, with where each verb came from. */
+  examples: { fr: string; form: string; lemma: string; origin: "dump" | "journal"; collectedAt: number }[];
+  /** When the pool can't support the current stage, or the next one: what to collect. */
+  shortage: { stage: number; have: number; climbing: number; needed: number; message: string } | null;
+  nextShortage: { stage: number; have: number; climbing: number; needed: number; message: string } | null;
+  /** At least one suitable verb: a drill can start. */
+  drillable: boolean;
+  /** The journal's nudge for this stage. */
+  journalPrompt: string;
 };

@@ -302,10 +302,15 @@ const ALL_CONSTRAINTS: Constraint[] = TENSES.flatMap((tense) => PERSONS.map((per
 export async function chooseConstraints(
   db: Db,
   userId: string,
-  selected: SelectedWord[],
+  selected: readonly { wordId: string; rung: number }[],
   random: () => number = Math.random,
+  /** Only these tenses: the ones the learner's grammar stage has unlocked. */
+  tenses: readonly Tense[] = TENSES,
+  /** Every word, not just rung 5 ones (grammar drills). */
+  all = false,
 ): Promise<Map<string, Constraint>> {
-  const ids = selected.filter((w) => w.rung >= 5).map((w) => w.wordId);
+  const ids = selected.filter((w) => all || w.rung >= 5).map((w) => w.wordId);
+  const allowed = ALL_CONSTRAINTS.filter((c) => tenses.includes(c.tense));
   const chosen = new Map<string, Constraint>();
   if (ids.length === 0) return chosen;
   const history = await db
@@ -316,7 +321,7 @@ export async function chooseConstraints(
     .all();
   for (const id of ids) {
     const seen = new Map(history.filter((h) => h.wordId === id && h.askedFor).map((h) => [h.askedFor, h.n]));
-    const tally = ALL_CONSTRAINTS.map((c) => ({ c, n: seen.get(constraintKey(c.tense, c.person)) ?? 0 }));
+    const tally = (allowed.length > 0 ? allowed : ALL_CONSTRAINTS).map((c) => ({ c, n: seen.get(constraintKey(c.tense, c.person)) ?? 0 }));
     const least = Math.min(...tally.map((t) => t.n));
     const options = tally.filter((t) => t.n === least);
     chosen.set(id, (options[Math.floor(random() * options.length)] ?? tally[0])!.c);

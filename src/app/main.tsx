@@ -27,7 +27,7 @@ const Player = lazy(() => import("./session/Player.tsx"));
 const Extract = lazy(() => import("./routes/Extract.tsx"));
 const Journal = lazy(() => import("./journal/Journal.tsx"));
 const JournalEntries = lazy(() => import("./journal/Journal.tsx").then((m) => ({ default: m.JournalEntries })));
-const Grammar = lazy(() => import("./routes/Placeholder.tsx").then((m) => ({ default: m.Grammar })));
+const Grammar = lazy(() => import("./grammar/Grammar.tsx"));
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { data: me, isPending } = useMe();

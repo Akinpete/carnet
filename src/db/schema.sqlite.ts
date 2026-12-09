@@ -137,8 +137,8 @@ export const reviews = sqliteTable(
 );
 
 export const SLOTS = ["morning", "midday", "evening"] as const;
-/** The three daily sessions, plus practice: cards that never touch the schedule (M2). */
-export const SESSION_SLOTS = [...SLOTS, "practice"] as const;
+/** The three daily sessions, plus practice and grammar drills: cards that never touch the schedule. */
+export const SESSION_SLOTS = [...SLOTS, "practice", "grammar"] as const;
 
 export const sessionsGenerated = sqliteTable(
   "sessions_generated",
@@ -180,3 +180,16 @@ export const journalEntries = sqliteTable(
   },
   (t) => [index("je_user_date").on(t.userId, t.entryDate, t.position)],
 );
+
+// Grammar progress (M5). One row per learner. `credits` holds the gate's
+// per-unit tally (a verb, a tense, or "all"); BACKEND.md's single
+// gate_progress number can't express "15 different verbs" or "each of four".
+export const curriculumState = sqliteTable("curriculum_state", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => users.id),
+  stage: integer("stage").notNull().default(1),
+  credits: json<Record<string, number>>("credits").notNull(),
+  stageStartedAt: timestampMs("stage_started_at").notNull(),
+  updatedAt: timestampMs("updated_at").notNull(),
+});

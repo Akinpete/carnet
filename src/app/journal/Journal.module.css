@@ -500,3 +500,8 @@
     display: none;
   }
 }
+
+/* The grammar stage the journal is practising (M5). */
+.practising {
+  color: var(--amber);
+}

@@ -8,6 +8,7 @@ import type { JournalLine } from "../../shared/types.ts";
 import { ApiError } from "../lib/api.ts";
 import { frenchLongDay, isoDay } from "../lib/dates.ts";
 import { ACCENT_ROW, typeAccents, useAddLine, useEditLine, useJournalDay, useJournalIndex, useUndoWord } from "../lib/journal.ts";
+import { useCurriculum } from "../lib/curriculum.ts";
 import { useMe } from "../lib/session.ts";
 import { useSpeech } from "../lib/speech.ts";
 import s from "./Journal.module.css";
@@ -45,6 +46,7 @@ export default function Journal() {
   const today = isoDay(new Date(), me?.timezone);
   const date = params.date ?? today;
   const day = useJournalDay(date);
+  const curriculum = useCurriculum().data;
   const [mode, setMode] = useState<Mode>("attempt");
   const [frenchFocus, setFrenchFocus] = useState<HTMLInputElement | null>(null);
   const shell = useRef<HTMLDivElement>(null);
@@ -72,6 +74,7 @@ export default function Journal() {
         </header>
         <div className={s.status}>
           <span>
+            {curriculum ? <span className={s.practising}>Practising · {curriculum.current.short} · </span> : null}
             {lines.length} {lines.length === 1 ? "line" : "lines"} · {fixes} {fixes === 1 ? "fix" : "fixes"}
           </span>
           <ModeSwitch mode={mode} onChange={setMode} className={s.modesDesktop} />
@@ -83,7 +86,7 @@ export default function Journal() {
             {lines.map((line) => (
               <LinePair key={line.id} line={line} date={date} onFrenchFocus={setFrenchFocus} />
             ))}
-            <Composer date={date} mode={mode} onFrenchFocus={setFrenchFocus} />
+            <Composer date={date} mode={mode} onFrenchFocus={setFrenchFocus} prompt={lines.length === 0 ? curriculum?.journalPrompt : undefined} />
             {/* Ruled to the bottom: empty rows are paper, not a form. */}
             {Array.from({ length: 8 }, (_, i) => (
               <p key={i} className={s.blank} aria-hidden="true">
@@ -295,7 +298,18 @@ function FrenchInput({
 }
 
 /** The next line: English first, then the French (attempt), a hint, or nothing (reveal). */
-function Composer({ date, mode, onFrenchFocus }: { date: string; mode: Mode; onFrenchFocus: (el: HTMLInputElement | null) => void }) {
+function Composer({
+  date,
+  mode,
+  onFrenchFocus,
+  prompt,
+}: {
+  date: string;
+  mode: Mode;
+  onFrenchFocus: (el: HTMLInputElement | null) => void;
+  /** The grammar stage's nudge, on an empty page. A suggestion: write whatever you like. */
+  prompt?: string;
+}) {
   const add = useAddLine(date);
   const [english, setEnglish] = useState("");
   const [step, setStep] = useState<"english" | "french">("english");
@@ -326,7 +340,7 @@ function Composer({ date, mode, onFrenchFocus }: { date: string; mode: Mode; onF
         className={s.enInput}
         autoComplete="off"
         enterKeyHint={mode === "attempt" ? "next" : "send"}
-        placeholder={mode === "reveal" ? "A line in English, then Enter to see it in French" : "A line in English, then Enter"}
+        placeholder={prompt ?? (mode === "reveal" ? "A line in English, then Enter to see it in French" : "A line in English, then Enter")}
         value={english}
         readOnly={step === "french" || add.isPending}
         onChange={(e) => setEnglish(e.target.value)}

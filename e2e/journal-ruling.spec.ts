@@ -39,6 +39,15 @@ async function fakeApi(page: Page) {
   await page.route(`**/api/journal/${DATE}`, (r) => r.fulfill(json({ date: DATE, lines: LINES })));
   await page.route("**/api/journal", (r) => r.fulfill(json({ days: [{ date: DATE, lines: 4, fixes: 1 }] })));
   await page.route("**/api/dumps", (r) => r.fulfill(json({ dumps: [] })));
+  await page.route("**/api/curriculum", (r) =>
+    r.fulfill(
+      json({
+        stage: 4, total: 7,
+        current: { id: 4, title: "Passé composé with avoir", short: "Passé composé", explanation: "", gateLabel: "", done: 3, needed: 15, finished: false },
+        stages: [], examples: [], shortage: null, nextShortage: null, drillable: true, journalPrompt: "What did you do today?",
+      }),
+    ),
+  );
   await page.route("**/api/sessions/today", (r) =>
     r.fulfill(json({ forDate: DATE, slot: "morning", total: 0, answered: 0, state: "nothing_due", done: 0, reviewedToday: 0, practice: 0 })),
   );

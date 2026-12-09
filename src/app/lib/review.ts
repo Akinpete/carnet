@@ -13,10 +13,10 @@ export function useToday() {
   });
 }
 
-export type PlaySlot = SessionSlot | "practice";
+export type PlaySlot = SessionSlot | "practice" | "grammar";
 
 export const isPlaySlot = (s: string | null): s is PlaySlot =>
-  s === "morning" || s === "midday" || s === "evening" || s === "practice";
+  s === "morning" || s === "midday" || s === "evening" || s === "practice" || s === "grammar";
 
 /** Gets (or generates, once per slot per day) a session's cards. Practice is fresh every time. */
 export function useStartSession() {
@@ -42,7 +42,10 @@ export type AnswerInput = {
 };
 
 export function useAnswer() {
+  const qc = useQueryClient();
   return useMutation({
+    // Answers can move the grammar gate.
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["curriculum"] }),
     mutationFn: ({ sessionId, idempotencyKey, ...json }: AnswerInput): Promise<AnswerResult> =>
       unwrap(
         api.sessions[":id"].answer.$post({ param: { id: sessionId }, json }, { headers: { "idempotency-key": idempotencyKey } }),

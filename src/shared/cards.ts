@@ -76,11 +76,11 @@ export type ProductionCard = CardBase & {
 };
 
 /**
- * Rung 5's constraints until the grammar curriculum (M5) drives them: three
- * tenses a beginner meets first, times every person, so answers don't
- * default to "je". Negation and other transforms are M5.
+ * Rung 5's constraints: a tense (only those the learner's grammar stage has
+ * unlocked, see shared/curriculum.ts) times every person, so answers don't
+ * default to "je".
  */
-export const TENSES = ["present", "passe_compose", "futur_proche"] as const;
+export const TENSES = ["present", "passe_compose", "futur_proche", "imparfait", "futur_simple", "conditionnel"] as const;
 export const PERSONS = ["je", "tu", "il/elle", "nous", "vous", "ils/elles"] as const;
 export type Tense = (typeof TENSES)[number];
 export type Person = (typeof PERSONS)[number];
@@ -89,6 +89,9 @@ export const TENSE_NAMES: Record<Tense, string> = {
   present: "présent",
   passe_compose: "passé composé",
   futur_proche: "futur proche",
+  imparfait: "imparfait",
+  futur_simple: "futur simple",
+  conditionnel: "conditionnel",
 };
 
 /** Rung 5: a sentence of your own, in a given tense and person. */

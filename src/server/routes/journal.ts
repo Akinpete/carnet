@@ -18,6 +18,8 @@ import { idempotency } from "../middleware/idempotency.ts";
 import { rateLimitByUser } from "../middleware/rateLimit.ts";
 import { correctLine, hintFor, JournalUnavailable, journalWords, revealLine } from "../services/journal.ts";
 import { validate } from "../validate.ts";
+import { curriculumOf } from "../services/curriculum.ts";
+import { stageById } from "../../shared/curriculum.ts";
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const DAY = 24 * 60 * 60;
@@ -81,7 +83,9 @@ async function produce(ctx: Ctx, userId: string, english: string, mode: JournalL
     return { french: null, attempt: null, hint, correction: null, writes: [] as Write[] };
   }
   if (!attempt) throw new AppError(400, "invalid_input", "Write your French for this line.", "attempt");
-  const result = await model(() => correctLine(ctx, english, attempt));
+  // The grammar stage sets the correction's focus (PRD: the curriculum sets the focus, the journal applies it).
+  const focus = stageById((await curriculumOf(ctx.db, userId)).stage).title;
+  const result = await model(() => correctLine(ctx, english, attempt, focus));
   const { writes, added } = await journalWords(ctx, userId, result.learn);
   return {
     french: result.french,

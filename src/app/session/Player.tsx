@@ -50,6 +50,7 @@ function Session() {
   const requested = params.get("slot");
   const slot = isPlaySlot(requested) ? requested : "morning";
   const practice = slot === "practice";
+  const drill = slot === "grammar";
   const toast = useToast();
   const start = useStartSession();
   const answer = useAnswer();
@@ -147,6 +148,7 @@ function Session() {
       { sessionId: session.id, wordId: card.wordId, latencyMs: Date.now() - shownAt.current, idempotencyKey: crypto.randomUUID(), ...given },
       {
         onSuccess: (server) => {
+          if (server.stageUp) toast("Stage passed. The next one is open in Grammar.");
           if ("skipped" in given) return advance(); // skipping isn't a mistake to correct
           if (server.correct) correctCount.current += 1;
           setShown({
@@ -222,17 +224,19 @@ function Session() {
     return (
       <div className={s.player}>
         <div className={s.centre}>
-          <p className={s.mono}>{practice ? "Practice done" : "Session done"}</p>
+          <p className={s.mono}>{drill ? "Drill done" : practice ? "Practice done" : "Session done"}</p>
           <h1 className={s.doneTitle}>
             {finished.correct} of {finished.total} right.
           </h1>
           <p className={s.doneLine}>
-            {practice
-              ? "Practice doesn't change when words come back. Your sessions still decide that."
-              : "Words you add later today can go into another session. The rest come back when they're due."}
+            {drill
+              ? "Right sentences count toward the stage's gate; grammar slips count against it. Your words' schedule didn't move."
+              : practice
+                ? "Practice doesn't change when words come back. Your sessions still decide that."
+                : "Words you add later today can go into another session. The rest come back when they're due."}
           </p>
-          <Button variant="ink" block onClick={() => navigate("/review")}>
-            Back to Review
+          <Button variant="ink" block onClick={() => navigate(drill ? "/grammar" : "/review")}>
+            {drill ? "Back to Grammar" : "Back to Review"}
           </Button>
         </div>
       </div>
@@ -241,7 +245,7 @@ function Session() {
 
   if (!session || !card) return <div className={s.player} aria-busy="true" />;
 
-  const progress = `${practice ? "Practice" : "Today"} · ${index + 1} of ${session.cards.length}`;
+  const progress = `${drill ? "Grammar" : practice ? "Practice" : "Today"} · ${index + 1} of ${session.cards.length}`;
 
   if (
     shown &&
@@ -344,7 +348,7 @@ function Session() {
 
       <Sheet open={confirmClose} onClose={() => setConfirmClose(false)} title="Leave the session?">
         <p className={s.doneLine}>
-          {practice ? "Practice doesn't change your schedule, so nothing is lost." : "Your answers so far are saved. You can finish it later today."}
+          {practice || drill ? "Drills and practice don't change your schedule, so nothing is lost." : "Your answers so far are saved. You can finish it later today."}
         </p>
         <Button variant="ink" block onClick={() => navigate("/review")}>
           Leave

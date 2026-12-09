@@ -74,8 +74,9 @@ describe("translation cards", () => {
       expect(result.translation).toMatchObject({ corrected: FR, fixes: [{ wrong: "retrouver", right: "retrouvé" }] });
       expect(rows.results).toEqual([{ lemma: "la grève", grade: 3 }, { lemma: "retrouver", grade: 1 }]);
     }
-    const rungs = await env.DB.prepare("SELECT count(*) AS n FROM user_words WHERE user_id = ? AND interval_days != 6").bind(userId).first();
-    expect(rungs).toEqual({ n: 2 }); // both words were rescheduled
+    const moved = await env.DB.prepare("SELECT count(*) AS n FROM user_words WHERE user_id = ? AND interval_days != 6").bind(userId).first();
+    // Both words rescheduled, except a form slip into French: a grammar mistake leaves the word's schedule alone (M5).
+    expect(moved).toEqual({ n: card.direction === "fr-en" ? 2 : 1 });
     expect(await json<TodayView>(await me.call("/sessions/today"))).toMatchObject({ state: "completed", reviewedToday: 1 });
   });
 

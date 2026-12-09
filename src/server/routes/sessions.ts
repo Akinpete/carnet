@@ -14,6 +14,8 @@ import { idempotency } from "../middleware/idempotency.ts";
 import type { BatchItem } from "drizzle-orm/batch";
 import { AiError } from "../ai.ts";
 import { gradeTranslation, type TranslationJudgement } from "../services/translation.ts";
+import { creditWrite, curriculumOf, drillCards, isGrammarError, shortageFor } from "../services/curriculum.ts";
+import { stageById, unlockedTenses } from "../../shared/curriculum.ts";
 import { gradeComprehension, gradeProduction, type Judgement } from "../services/grade.ts";
 import { schedule, type Grade, type Rung } from "../services/scheduler.ts";
 import {
@@ -54,7 +56,7 @@ async function todaysSessions(ctx: Ctx, userId: string, forDate: string) {
     .where(and(eq(sessionsGenerated.userId, userId), eq(sessionsGenerated.forDate, forDate)))
     .all();
   const real = rows
-    .filter((r): r is SessionRow & { slot: SessionSlot } => r.slot !== "practice")
+    .filter((r): r is SessionRow & { slot: SessionSlot } => r.slot !== "practice" && r.slot !== "grammar")
     .sort((a, b) => SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot));
   return Promise.all(
     real.map(async (r) => {
@@ -109,7 +111,7 @@ async function answerTranslation(
     }
   }
 
-  const practice = session.slot === "practice";
+  const practice = session.slot === "practice" || session.slot === "grammar";
   const today = await userToday(ctx, userId);
   const states = await ctx.db
     .select()
@@ -127,7 +129,8 @@ async function answerTranslation(
       MAX_RUNG,
     );
     const dueOn = addDays(today, next.intervalDays);
-    first ??= practice ? { rung: state.rung, intervalDays: state.intervalDays, dueOn: state.dueOn } : { rung: next.rung, intervalDays: next.intervalDays, dueOn };
+    const keep = practice || isGrammarError(r.errorKind);
+    first ??= keep ? { rung: state.rung, intervalDays: state.intervalDays, dueOn: state.dueOn } : { rung: next.rung, intervalDays: next.intervalDays, dueOn };
     writes.push(
       ctx.db.insert(reviews).values({
         id: newId("rev"),
@@ -143,7 +146,11 @@ async function answerTranslation(
         createdAt: Date.now(),
       }),
     );
-    if (!practice) {
+    if (keep && !practice && state.dueOn <= today) {
+      // A grammar mistake: the word's schedule stands, but it isn't asked again today.
+      writes.push(ctx.db.update(userWords).set({ dueOn: addDays(today, 1) }).where(and(eq(userWords.userId, userId), eq(userWords.wordId, r.wordId))));
+    }
+    if (!keep) {
       writes.push(
         ctx.db
           .update(userWords)
@@ -231,11 +238,30 @@ export const sessionRoutes = new Hono<AppEnv>()
     const today = await userToday(ctx, user.id);
     let session: SessionRow | undefined;
 
-    if (slot === "practice") {
+    const curriculum = await curriculumOf(ctx.db, user.id);
+    const tenses = unlockedTenses(curriculum.stage);
+
+    if (slot === "grammar") {
+      // A drill of the current grammar stage, with the learner's own verbs. Fresh every time, like practice.
+      const stage = stageById(curriculum.stage);
+      const cards = await drillCards(ctx, user.id, stage);
+      if (cards.length === 0) {
+        const short = await shortageFor(ctx.db, user.id, stage);
+        throw new AppError(409, "pool_too_short", short?.message ?? "Your pool doesn't have verbs for this stage yet.");
+      }
+      const id = newId("ses");
+      await ctx.tx([
+        ctx.db
+          .delete(sessionsGenerated)
+          .where(and(eq(sessionsGenerated.userId, user.id), eq(sessionsGenerated.forDate, today), eq(sessionsGenerated.slot, "grammar"))),
+        ctx.db.insert(sessionsGenerated).values({ id, userId: user.id, slot, forDate: today, cards, startedAt: Date.now() }),
+      ]);
+      session = await findSession(ctx, user.id, today, slot);
+    } else if (slot === "practice") {
       // Each practice round is fresh: the day's practice row is replaced, its reviews stay (append-only).
       const practiceWords = await ensureExamples(ctx, await selectPracticeWords(ctx.db, user.id, today));
       const [practiceConstraints, practiceContrasts] = await Promise.all([
-        chooseConstraints(ctx.db, user.id, practiceWords),
+        chooseConstraints(ctx.db, user.id, practiceWords, Math.random, tenses),
         ensureContrasts(ctx, practiceWords),
       ]);
       const cards = await withTranslation(ctx, practiceWords, buildCards(practiceWords, Math.random, practiceConstraints, practiceContrasts));
@@ -259,7 +285,10 @@ export const sessionRoutes = new Hono<AppEnv>()
           throw new AppError(409, "session_out_of_order", "Finish the session you've started first.");
         }
         const due = await ensureExamples(ctx, await selectSessionWords(ctx.db, user.id, today));
-        const [constraints, contrasts] = await Promise.all([chooseConstraints(ctx.db, user.id, due), ensureContrasts(ctx, due)]);
+        const [constraints, contrasts] = await Promise.all([
+          chooseConstraints(ctx.db, user.id, due, Math.random, tenses),
+          ensureContrasts(ctx, due),
+        ]);
         const cards = await withTranslation(ctx, due, buildCards(due, Math.random, constraints, contrasts));
         if (cards.length === 0) {
           throw new AppError(409, "nothing_due", "Nothing is due right now. Add some words, or practise the ones you have.");
@@ -378,8 +407,15 @@ export const sessionRoutes = new Hono<AppEnv>()
     );
     const today = await userToday(ctx, user.id);
     const dueOn = addDays(today, next.intervalDays);
-    // Practice is graded and logged, but the word's schedule stays exactly where it was.
-    const practice = session.slot === "practice";
+    // Practice and grammar drills are graded and logged, but the word's schedule stays exactly where it was.
+    // So does a grammar mistake anywhere: it's the grammar's problem, not the word's (BACKEND.md, Grading).
+    const practice = session.slot === "practice" || session.slot === "grammar";
+    const keepSchedule = practice || isGrammarError(judged?.errorKind);
+    // A rung 5 answer at the learner's grammar stage moves its gate.
+    const curriculum =
+      card.type === "inflection" && !body.skipped
+        ? creditWrite(ctx, await curriculumOf(ctx.db, user.id), { lemma: card.lemma, tense: card.tense, grade, errorKind: judged?.errorKind ?? null })
+        : null;
     const answerText =
       "text" in answer ? answer.text : "choice" in answer && card.type === "recognition" ? (card.choices[answer.choice] ?? null) : null;
 
@@ -408,7 +444,12 @@ export const sessionRoutes = new Hono<AppEnv>()
         latencyMs: body.latencyMs ?? null,
         createdAt: Date.now(),
       }),
-      ...(practice
+      ...(curriculum ? [curriculum.write] : []),
+      // A grammar mistake in a real session: nothing about the word changes, but it isn't asked again today.
+      ...(!practice && keepSchedule && state.dueOn <= today
+        ? [ctx.db.update(userWords).set({ dueOn: addDays(today, 1) }).where(and(eq(userWords.userId, user.id), eq(userWords.wordId, body.wordId)))]
+        : []),
+      ...(keepSchedule
         ? []
         : [
             ctx.db
@@ -432,9 +473,10 @@ export const sessionRoutes = new Hono<AppEnv>()
       expected,
       accentSlip,
       ...(formSlip ? { formSlip: true } : {}),
-      next: practice
-        ? { rung: state.rung, intervalDays: state.intervalDays, dueOn: state.dueOn }
+      next: keepSchedule
+        ? { rung: state.rung, intervalDays: state.intervalDays, dueOn: !practice && state.dueOn <= today ? addDays(today, 1) : state.dueOn }
         : { rung: next.rung, intervalDays: next.intervalDays, dueOn },
+      ...(curriculum?.advanced ? { stageUp: true as const } : {}),
       ...(practice ? { practice: true as const } : {}),
       ...(judged
         ? {

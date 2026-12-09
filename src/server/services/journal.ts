@@ -21,7 +21,8 @@ export const CORRECT_SYSTEM = `You correct one line of an English-speaking begin
 "fixes": each mistake, at most three, in the order they appear: "wrong" is the words copied exactly from the attempt (as short as possible: one to three words), "right" is what replaces them. A missing word is a fix of the word next to it. Empty when nothing is wrong. Never list a change of style or a synonym: only real mistakes.
 "explanation": null when there are no fixes. Otherwise one or two short sentences to the learner, second person, plain, no exclamation marks, about the most important fix: the mechanism (why the right form is right, in terms of this sentence), not the name of a rule.
 "learn": the words this line shows they don't know yet, at most two: a French word they replaced with English or left out, or a word they used with the wrong meaning. Not words that only had a form or spelling mistake. Each as "lemma" (dictionary form; nouns with their article) and "pos" (noun, verb, adj, adv, pron, other). Usually empty.
-Judge meaning first: if the attempt says something different from the English, fix the words that change the meaning.`;
+Judge meaning first: if the attempt says something different from the English, fix the words that change the meaning.
+If a "focus" is given (the grammar point the learner is practising), check it with particular care, and prefer it for the explanation when it's one of the mistakes.`;
 
 export const REVEAL_SYSTEM = `You translate one line of an English-speaking beginner's diary into French. You get JSON with the English line ("english"). Reply with JSON only:
 
@@ -88,11 +89,11 @@ function journalAi(ctx: Ctx) {
 
 export class JournalUnavailable extends Error {}
 
-export async function correctLine(ctx: Ctx, english: string, attempt: string) {
+export async function correctLine(ctx: Ctx, english: string, attempt: string, focus?: string) {
   const reply = await journalAi(ctx).chat({
     route: "grade",
     system: CORRECT_SYSTEM,
-    user: JSON.stringify({ english, attempt }),
+    user: JSON.stringify(focus ? { english, attempt, focus } : { english, attempt }),
     schema: correctReply,
     maxTokens: 600,
     timeoutMs: 15_000,

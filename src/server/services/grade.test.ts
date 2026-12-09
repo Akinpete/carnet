@@ -102,6 +102,16 @@ describe("constraintMarkersMissing", () => {
     expect(constraintMarkersMissing("Les cheminots vont faire grève", fp).person).toBe(false);
   });
 
+  it("needs the endings of the imparfait, futur simple and conditionnel", () => {
+    const at = (tense: "imparfait" | "futur_simple" | "conditionnel") => ({ tense, person: "il/elle" as const });
+    expect(constraintMarkersMissing("Il pleuvait quand je suis sorti", at("imparfait")).tense).toBe(false);
+    expect(constraintMarkersMissing("Il pleut", at("imparfait")).tense).toBe(true);
+    expect(constraintMarkersMissing("Elle partira demain", at("futur_simple")).tense).toBe(false);
+    expect(constraintMarkersMissing("Elle part demain", at("futur_simple")).tense).toBe(true);
+    expect(constraintMarkersMissing("Elle partirait volontiers", at("conditionnel")).tense).toBe(false);
+    expect(constraintMarkersMissing("Elle partira", at("conditionnel")).tense).toBe(true);
+  });
+
   it("catches a model that calls the futur simple a futur proche", () => {
     const wrongLabel = seen({ tense: "futur proche", subject: "ils/elles" });
     expect(decideProduction(wrongLabel, "x", fp, "ils feront la grève la semaine prochaine")).toMatchObject({ grade: 1, errorKind: "wrong_tense" });

@@ -89,7 +89,7 @@ export const PRODUCE_SYSTEM = `You look at a French sentence an English-speaking
 
 "usesWord": true if the target word appears in any form (conjugated, plural, feminine, with or without its article).
 "subject": the grammatical subject of the sentence's main verb, as one of "je", "tu", "il/elle" (il, elle, on, or a singular noun), "nous", "vous", "ils/elles" (ils, elles, or a plural noun), "none".
-"tense": the tense of the sentence's main verb, as one of "présent", "passé composé" (avoir or être + past participle: "avons fait", "est allée"), "futur proche" (a present form of aller + an infinitive: "vont partir"), "futur simple" ("partiront"), "imparfait", "autre". Look at the verb form only, not at the task.
+"tense": the tense of the sentence's main verb, as one of "présent", "passé composé" (avoir or être + past participle: "avons fait", "est allée"), "futur proche" (a present form of aller + an infinitive: "vont partir"), "futur simple" ("partiront"), "imparfait", "conditionnel" ("partiraient"), "autre". Look at the verb form only, not at the task.
 "meaningInSentence": in a few English words, what the target word means the way the learner used it.
 "sense": compare meaningInSentence with the word's real meaning:
   "correct" — the learner used it in a meaning it really has.
@@ -134,10 +134,17 @@ export function subjectOf(seen: string | null | undefined): Person | null {
 
 export function tenseOf(seen: string | null | undefined): Tense | null {
   const v = (seen ?? "").toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").trim();
-  if (v === "present") return "present";
-  if (v === "passe compose") return "passe_compose";
-  if (v === "futur proche") return "futur_proche";
-  return null;
+  const names: Record<string, Tense> = {
+    present: "present",
+    "passe compose": "passe_compose",
+    "futur proche": "futur_proche",
+    imparfait: "imparfait",
+    "futur simple": "futur_simple",
+    futur: "futur_simple",
+    conditionnel: "conditionnel",
+    "conditionnel present": "conditionnel",
+  };
+  return names[v] ?? null;
 }
 
 export type Asked = { tense: Tense; person: Person };
@@ -147,6 +154,10 @@ const words = (sentence: string) =>
 
 const ALLER = /\b(vais|vas|va|allons|allez|vont)\b(?:\s+(?:me|te|se|nous|vous|le|la|les|l'|lui|leur|y|en|ne|pas))*\s+\p{L}+(?:er|ir|re|oir)\b/u;
 const AUXILIARY = /(?:\b|')(ai|as|a|avons|avez|ont|suis|es|est|sommes|êtes|sont)\b/u;
+/** A word ending as the tense requires: imparfait -ais/-ait/-ions/-iez/-aient; futur -rai/-ras/-ra/-rons/-rez/-ront; conditionnel -rais/-rait/-rions/-riez/-raient. */
+const IMPARFAIT = /\p{L}{2,}(ais|ait|ions|iez|aient)\b/u;
+const FUTUR = /\p{L}{2,}r(ai|as|a|ons|ez|ont)\b/u;
+const CONDITIONNEL = /\p{L}{2,}r(ais|ait|ions|iez|aient)\b/u;
 const PRONOUN: Partial<Record<Person, RegExp>> = { je: /(?:\bje\b|\bj'|\bm'|\bme\b)/u, tu: /\btu\b/u, nous: /\bnous\b/u, vous: /\bvous\b/u };
 
 /**
@@ -156,7 +167,18 @@ const PRONOUN: Partial<Record<Person, RegExp>> = { je: /(?:\bje\b|\bj'|\bm'|\bme
  */
 export function constraintMarkersMissing(sentence: string, asked: Asked): { tense: boolean; person: boolean } {
   const w = words(sentence);
-  const tense = asked.tense === "futur_proche" ? !ALLER.test(w) : asked.tense === "passe_compose" ? !AUXILIARY.test(w) : false;
+  const tense =
+    asked.tense === "futur_proche"
+      ? !ALLER.test(w)
+      : asked.tense === "passe_compose"
+        ? !AUXILIARY.test(w)
+        : asked.tense === "imparfait"
+          ? !IMPARFAIT.test(w)
+          : asked.tense === "futur_simple"
+            ? !FUTUR.test(w)
+            : asked.tense === "conditionnel"
+              ? !CONDITIONNEL.test(w)
+              : false;
   const pronoun = PRONOUN[asked.person];
   return { tense, person: pronoun ? !pronoun.test(w) : false };
 }

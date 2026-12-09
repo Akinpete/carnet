@@ -75,7 +75,7 @@ describe("rung 4: production", () => {
     expect(await say(other.me, other.session.id, { wordId: other.card.wordId, text: "je retrouvons mes clés", mode: "spoken" })).toMatchObject({
       correct: false,
       judged: { errorKind: "wrong_form" },
-      next: { rung: 4, intervalDays: 1 },
+      next: { rung: 4, intervalDays: 15 }, // a grammar mistake doesn't touch the word's schedule (M5)
     });
   });
 

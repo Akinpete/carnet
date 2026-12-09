@@ -35,6 +35,8 @@ async function atRungFive(byAnswer: Record<string, { tense: string; subject: str
   await me.call("/dumps", { body: { text: "retrouver" } });
   const { user } = await json<{ user: { id: string } }>(await me.call("/me"));
   await env.DB.prepare("UPDATE user_words SET rung = 5, reps = 4, interval_days = 30 WHERE user_id = ?").bind(user.id).run();
+  // At grammar stage 4, so présent, futur proche and passé composé are unlocked for rung 5.
+  await env.DB.prepare("INSERT INTO curriculum_state (user_id, stage, credits, stage_started_at, updated_at) VALUES (?, 4, '{}', 0, 0)").bind(user.id).run();
   return { me, userId: user.id };
 }
 
@@ -46,7 +48,7 @@ describe("rung 5: inflection", () => {
     const { me } = await atRungFive();
     const card = (await start(me)).cards[0] as Inflection;
     expect(card).toMatchObject({ rung: 5, type: "inflection", lemma: "retrouver" });
-    expect(TENSES).toContain(card.tense);
+    expect(["present", "futur_proche", "passe_compose"]).toContain(card.tense); // only what stage 4 has unlocked
     expect(PERSONS).toContain(card.person);
   });
 
@@ -79,7 +81,8 @@ describe("rung 5: inflection", () => {
     const result = await json<AnswerResult>(
       await me.call(`/sessions/${session.id}/answer`, { body: { wordId: card.wordId, text: "nous retrouvons nos clés", mode: "spoken" } }),
     );
-    expect(result).toMatchObject({ correct: false, judged: { errorKind: "wrong_tense" }, next: { rung: 5, intervalDays: 1 } });
+    // A grammar mistake doesn't touch the word's schedule (M5): it counts against the grammar gate instead.
+    expect(result).toMatchObject({ correct: false, judged: { errorKind: "wrong_tense" }, next: { rung: 5, intervalDays: 30 } });
     expect(result.judged?.explanation).toContain("passé composé");
     const row = await env.DB.prepare("SELECT grade, asked_for, error_kind FROM reviews WHERE session_id = ?").bind(session.id).first();
     expect(row).toEqual({ grade: 1, asked_for: "passe_compose|nous", error_kind: "wrong_tense" });
