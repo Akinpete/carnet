@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Card } from "../../shared/cards.ts";
 import type { AnswerResult } from "../../shared/types.ts";
 import { Button } from "../components/Button.tsx";
+import { AskIcon } from "../components/icons.tsx";
 import { api, unwrap } from "../lib/api.ts";
 import s from "./Player.module.css";
 import { ListenButton } from "./sound.tsx";
@@ -16,9 +17,11 @@ type Props = {
   sessionId: string;
   progress: string;
   onContinue: () => void;
+  onAsk: () => void;
+  asking: boolean;
 };
 
-export function Correction({ card, answer, result, sessionId, progress, onContinue }: Props) {
+export function Correction({ card, answer, result, sessionId, progress, onContinue, onAsk, asking }: Props) {
   const next = useRef<HTMLButtonElement>(null);
   const [contest, setContest] = useState<"idle" | "sending" | "sent">("idle");
   useEffect(() => next.current?.focus(), []);
@@ -114,9 +117,15 @@ export function Correction({ card, answer, result, sessionId, progress, onContin
       </div>
 
       <div className={s.correctionFoot}>
-        <Button ref={next} variant="ink" block onClick={onContinue}>
-          Got it — next card
-        </Button>
+        <div className={s.correctionButtons}>
+          <button type="button" className={s.askButton} onClick={onAsk} disabled={asking}>
+            <AskIcon />
+            {asking ? "Opening…" : "Ask AI"}
+          </button>
+          <Button ref={next} variant="ink" block onClick={onContinue}>
+            Got it — next card
+          </Button>
+        </div>
         <Button variant="quiet" onClick={unfair} disabled={contest !== "idle"}>
           {contest === "sent" ? "Flagged. Thanks — it helps tune the grading." : "This was unfair"}
         </Button>

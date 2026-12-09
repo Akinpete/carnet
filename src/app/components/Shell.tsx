@@ -2,7 +2,7 @@ import { NavLink, Outlet } from "react-router";
 import { usePasteAnywhere } from "../lib/paste.ts";
 import { useDumps } from "../lib/pool.ts";
 import { useToday } from "../lib/review.ts";
-import { CaptureIcon, GrammarIcon, JournalIcon, ReviewIcon, SettingsIcon } from "./icons.tsx";
+import { AskIcon, CaptureIcon, GrammarIcon, JournalIcon, ReviewIcon, SettingsIcon } from "./icons.tsx";
 import s from "./Shell.module.css";
 
 // Badges are the only prompt the product gives. Capture shows dumps waiting
@@ -42,6 +42,10 @@ export function Shell() {
             </NavLink>
           ))}
         </nav>
+        <NavLink to="/ask" className={`${s.sideLink} ${s.sideAsk}`}>
+          <AskIcon />
+          Ask
+        </NavLink>
         <div className={s.spacer} />
         <NavLink to="/settings" className={s.sideLink}>
           <SettingsIcon />

@@ -1,3 +1,4 @@
+import { AskLink } from "../components/AskLink.tsx";
 import { useNavigate } from "react-router";
 import type { TodayView } from "../../shared/types.ts";
 import { Button } from "../components/Button.tsx";
@@ -22,6 +23,7 @@ export default function Review() {
     <div className={s.screen}>
       <header className={s.header}>
         <h1 className={s.wordmark}>Review</h1>
+        <AskLink />
       </header>
 
       {today.isPending ? null : today.isError || !t ? (

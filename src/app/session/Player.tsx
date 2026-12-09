@@ -3,23 +3,44 @@
 // record and reconciles if it ever disagrees. An answer that fails to save
 // is retried and never stops the session. Rung 3 is judged by the model and
 // is never optimistic: it shows "Checking…" until the grade arrives.
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { contrastChoice, gradeLocally, isLocal, stripAccents, type Card, type LocalAnswer, type LocalResult } from "../../shared/cards.ts";
 import type { AnswerResult, SessionView } from "../../shared/types.ts";
 import { Button } from "../components/Button.tsx";
+import { AskIcon } from "../components/icons.tsx";
 import { Sheet } from "../components/Sheet.tsx";
 import { useToast } from "../components/Toast.tsx";
 import { ApiError } from "../lib/api.ts";
 import { typeAccents } from "../lib/journal.ts";
 import { posLabel } from "../lib/labels.ts";
+import { useStartChat } from "../lib/ask.ts";
 import { isPlaySlot, useAnswer, useCompleteSession, useStartSession } from "../lib/review.ts";
 import { Correction } from "./Correction.tsx";
+import { Pass } from "./Pass.tsx";
 import s from "./Player.module.css";
 import { ListenButton, SoundProvider, useSound } from "./sound.tsx";
 import { ProductionView, type SpokenAnswer } from "./Speaking.tsx";
 
 const PASS_ADVANCE_MS = 600;
+
+// Ask (M6) opens over the session, so the card is still there to come back to.
+const Thread = lazy(() => import("../ask/Thread.tsx").then((m) => ({ default: m.Thread })));
+
+/** Asks about the card on screen; null when there's nothing answered to ask about. */
+const AskAbout = createContext<{ ask: () => void; busy: boolean } | null>(null);
+
+/** "Ask about this", under quick verdicts. */
+function AskAboutLink() {
+  const about = useContext(AskAbout);
+  if (!about) return null;
+  return (
+    <button type="button" className={s.askAbout} onClick={about.ask} disabled={about.busy}>
+      <AskIcon />
+      {about.busy ? "Opening…" : "Ask about this"}
+    </button>
+  );
+}
 
 type Shown = LocalResult & {
   chosen: number | null;
@@ -31,6 +52,8 @@ type Shown = LocalResult & {
 
 /** Model-graded answers that weren't simply right get the correction slide. */
 const needsCorrection = (shown: Shown) => !!shown.result && (!shown.result.correct || !!shown.result.judged?.close);
+/** Simply right on a model-graded card: the pass screen. */
+const isCleanPass = (shown: Shown) => !!shown.result?.judged && shown.result.correct && !shown.result.judged.close;
 
 type Given = LocalAnswer | (SpokenAnswer & { text: string }) | { skipped: true };
 
@@ -55,6 +78,10 @@ function Session() {
   const start = useStartSession();
   const answer = useAnswer();
   const complete = useCompleteSession();
+  const startChat = useStartChat();
+  const [asking, setAsking] = useState<string | null>(null);
+  /** The card whose chat was opened: back on its result, nothing moves on by itself. */
+  const [askedAbout, setAskedAbout] = useState<string | null>(null);
 
   const [session, setSession] = useState<SessionView | null>(null);
   const [index, setIndex] = useState(0);
@@ -200,6 +227,22 @@ function Session() {
     }
   };
 
+  /** Opens (or reopens) the chat about the answered card. The card stays underneath. */
+  const askAbout = (wordId: string) => {
+    if (!session || startChat.isPending) return;
+    if (advanceTimer.current) clearTimeout(advanceTimer.current);
+    startChat.mutate(
+      { sessionId: session.id, wordId },
+      {
+        onSuccess: ({ id }) => {
+          setAskedAbout(wordId);
+          setAsking(id);
+        },
+        onError: (err) => toast(err instanceof ApiError ? err.message : "Couldn't open Ask just now."),
+      },
+    );
+  };
+
   const close = () => {
     const left = session ? session.cards.length - index - (shown ? 1 : 0) : 0;
     if (left > 0 && !finished) setConfirmClose(true);
@@ -247,6 +290,36 @@ function Session() {
 
   const progress = `${drill ? "Grammar" : practice ? "Practice" : "Today"} · ${index + 1} of ${session.cards.length}`;
 
+  if (asking) {
+    return (
+      <div className={s.player}>
+        <Suspense fallback={null}>
+          <Thread chatId={asking} onBack={() => setAsking(null)} />
+        </Suspense>
+      </div>
+    );
+  }
+
+  const about = shown ? { ask: () => askAbout(card.wordId), busy: startChat.isPending } : null;
+
+  if (shown && shown.result && isCleanPass(shown) && (card.type === "comprehension" || card.type === "listening" || card.type === "production" || card.type === "inflection")) {
+    return (
+      <div className={`${s.player} ${s.passGround}`}>
+        <Pass
+          key={card.wordId}
+          card={card}
+          answer={shown.given ?? ""}
+          result={shown.result}
+          progress={progress}
+          onNext={advance}
+          onAsk={() => askAbout(card.wordId)}
+          asking={startChat.isPending}
+          countdown={askedAbout !== card.wordId}
+        />
+      </div>
+    );
+  }
+
   if (
     shown &&
     needsCorrection(shown) &&
@@ -262,12 +335,15 @@ function Session() {
           sessionId={session.id}
           progress={progress}
           onContinue={advance}
+          onAsk={() => askAbout(card.wordId)}
+          asking={startChat.isPending}
         />
       </div>
     );
   }
 
   return (
+    <AskAbout.Provider value={about}>
     <div className={`${s.player} ${card.type === "production" || card.type === "inflection" ? s.dark : ""}`}>
       <div className={s.top}>
         <div className={s.topRow}>
@@ -358,6 +434,7 @@ function Session() {
         </Button>
       </Sheet>
     </div>
+    </AskAbout.Provider>
   );
 }
 
@@ -392,6 +469,7 @@ function Verdict({ shown, note, onContinue }: { shown: Shown; note: string | nul
           Continue
         </Button>
       ) : null}
+      <AskAboutLink />
     </div>
   );
 }
@@ -631,6 +709,7 @@ function TranslationView({
             <Button ref={next} variant="ink" block onClick={onContinue}>
               Continue
             </Button>
+            <AskAboutLink />
           </div>
         ) : null}
       </section>

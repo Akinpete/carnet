@@ -143,3 +143,31 @@
 .sideBadge.amber {
   color: var(--amber);
 }
+
+/* Ask in phone headers (M6). Hidden where the sidebar shows it. */
+.askLink {
+  min-height: var(--touch);
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--paper-raised);
+  font-size: 13.5px;
+  color: var(--ink-2);
+  text-decoration: none;
+  flex: 0 0 auto;
+}
+.askLink:hover {
+  border-color: var(--ink-faint);
+}
+@media (min-width: 900px) {
+  .askLink {
+    display: none;
+  }
+}
+
+.sideAsk {
+  margin-top: 14px;
+}

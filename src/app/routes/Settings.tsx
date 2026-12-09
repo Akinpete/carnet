@@ -53,6 +53,10 @@ export default function Settings() {
           <span>Journal check</span>
           <span>The M4 gate, measured →</span>
         </Link>
+        <Link to="/settings/ask" className={s.rowLink}>
+          <span>Ask check</span>
+          <span>The M6 gate, measured →</span>
+        </Link>
       </section>
 
       <Button onClick={signOut} disabled={logout.isPending}>

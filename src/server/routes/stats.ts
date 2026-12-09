@@ -1,11 +1,12 @@
 // The M3 gate, measured (MILESTONES.md, M3 gate; FRONTEND.md, metrics): the
 // run of sessions with every speaking card answered aloud, how speaking cards
 // were answered by time of day, and the latest diagnoses to spot-check.
-import { and, desc, eq, isNotNull, lt } from "drizzle-orm";
+import { and, desc, eq, gt, gte, isNotNull, lt } from "drizzle-orm";
 import { Hono } from "hono";
-import { journalEntries, reviews, sessionsGenerated, userWords, users, words } from "../../db/schema.sqlite.ts";
+import { askChats, journalEntries, reviews, sessionsGenerated, userWords, users, words } from "../../db/schema.sqlite.ts";
 import { isSpeaking } from "../../shared/cards.ts";
-import type { JournalStats, SpeakingStats } from "../../shared/types.ts";
+import type { AskStats, JournalStats, SpeakingStats } from "../../shared/types.ts";
+import type { Db } from "../ctx.ts";
 import type { AppEnv } from "../env.ts";
 import { requireAuth } from "../middleware/auth.ts";
 
@@ -23,7 +24,48 @@ function partOfDay(ms: number, timeZone: string): Part {
 export const JOURNAL_ENTRIES = 10;
 export const JOURNAL_WORDS = 5;
 
+export const ASK_CARDS = 10;
+export const ASK_WORDS = 5;
+const TWO_WEEKS_MS = 14 * 24 * 60 * 60 * 1000;
+
+/** Words reviewed in one of the daily sessions (practice and drills don't count). */
+async function seenInSessions(db: Db, userId: string): Promise<Set<string>> {
+  const real = new Set(
+    (await db.select({ id: sessionsGenerated.id, slot: sessionsGenerated.slot }).from(sessionsGenerated).where(eq(sessionsGenerated.userId, userId)).all())
+      .filter((x) => x.slot !== "practice" && x.slot !== "grammar")
+      .map((x) => x.id),
+  );
+  const reviewed = await db.select({ wordId: reviews.wordId, sessionId: reviews.sessionId }).from(reviews).where(eq(reviews.userId, userId)).all();
+  return new Set(reviewed.filter((r) => r.sessionId && real.has(r.sessionId)).map((r) => r.wordId));
+}
+
 export const statsRoutes = new Hono<AppEnv>().use(requireAuth)
+  // The M6 gate: cards asked about in the last two weeks, and words added from chats since seen in a session.
+  .get("/ask", async (c) => {
+    const { ctx, user } = c.var;
+    const asked = await ctx.db
+      .select({ id: askChats.id })
+      .from(askChats)
+      .where(and(eq(askChats.userId, user.id), isNotNull(askChats.wordId), gt(askChats.messageCount, 0), gte(askChats.createdAt, Date.now() - TWO_WEEKS_MS)))
+      .all();
+    const fromAsk = await ctx.db
+      .select({ wordId: userWords.wordId, lemma: words.lemma })
+      .from(userWords)
+      .innerJoin(words, eq(words.id, userWords.wordId))
+      .where(and(eq(userWords.userId, user.id), eq(userWords.origin, "ask")))
+      .orderBy(desc(userWords.createdAt))
+      .all();
+    const seen = await seenInSessions(ctx.db, user.id);
+    const view: AskStats = {
+      cards: { count: asked.length, needed: ASK_CARDS },
+      words: {
+        seen: fromAsk.filter((w) => seen.has(w.wordId)).length,
+        needed: ASK_WORDS,
+        list: fromAsk.map((w) => ({ lemma: w.lemma, seen: seen.has(w.wordId) })),
+      },
+    };
+    return c.json(view, 200);
+  })
   // The M4 gate: days written in attempt mode, and journal words since seen in a real session.
   .get("/journal", async (c) => {
     const { ctx, user } = c.var;

@@ -12,13 +12,14 @@ import type { Grade } from "./scheduler.ts";
 
 export const GRADE_SYSTEM = `You check whether an English-speaking beginner understood a French word in a sentence. You get JSON: the sentence, the word as it appears there ("form"), its dictionary form ("lemma"), its usual meaning ("meaning"), and the learner's answer in English. Reply with JSON only:
 
-{"verdict": ..., "errorKind": ..., "mixedUpWith": ..., "meaning": ..., "explanation": ...}
+{"verdict": ..., "errorKind": ..., "mixedUpWith": ..., "meaning": ..., "explanation": ..., "oneThing": ...}
 
 "verdict": "right" if the answer gives what the word means in THIS sentence: a synonym, a looser paraphrase, a translation of the whole phrase, a different tense or form, or a spelling mistake all count as right. "close" if it points the right way but is off: a real sense of the word that doesn't fit this sentence (retrouver as "to meet" where something is found), or a shade too weak or too strong. "wrong" if they didn't understand it, including answers too vague to show understanding ("a problem", "a thing").
 "errorKind": null when right or close. When wrong, exactly one of: "false_cognate" (they trusted an English word that looks like the French one: actuellement → "actually", le patron → "the customer", sensible → "sensible"), "confused_pair" (they gave the meaning of a similar French word), "unusable" (not an answer at all: random letters, an empty reply), "forgot" (anything else, including "I don't know").
 "mixedUpWith": when errorKind is "confused_pair", the similar French word they took it for (dictionary form, e.g. "rencontrer"); otherwise null.
 "meaning": what the word means in this sentence, in a few English words, in the sentence's sense (not every dictionary sense).
 "explanation": null when right. Otherwise one or two short sentences to the learner, second person, plain, no exclamation marks: say what in the sentence shows the meaning, or name the look-alike or similar word that misled them. Explain the mechanism, not a rule. Don't correct anything they didn't get wrong.
+"oneThing": only when the verdict is "right": one short sentence, second person, worth knowing about this word as used here (a near-synonym it differs from, a trap later on, a register note), or null when nothing is worth saying. Null otherwise.
 Judge meaning, never wording.`;
 
 /** The closed set (BACKEND.md). Comprehension answers are English, so no grammar kinds here. */
@@ -31,9 +32,12 @@ export const gradeReply = z.object({
   mixedUpWith: orNull(z.string().max(80)),
   meaning: orNull(z.string().max(200)),
   explanation: orNull(z.string().max(600)),
+  oneThing: orNull(z.string().max(300)).optional(),
 });
 
 export type Judgement = {
+  /** A clean pass: one thing worth knowing, for the pass screen (M6). */
+  oneThing?: string | null;
   /** For a confused pair: the French word the learner took this one for. Its next card contrasts them. */
   mixedUpWith?: string | null;
   /** Rung 4: their sentence with only the problem fixed. */
@@ -62,6 +66,7 @@ export function judgementFrom(reply: z.infer<typeof gradeReply>, fallbackMeaning
     mixedUpWith: wrong && reply.errorKind === "confused_pair" ? reply.mixedUpWith?.trim() || null : null,
     meaning: reply.meaning?.trim() || fallbackMeaning,
     explanation: reply.verdict === "right" ? null : reply.explanation?.trim() || null,
+    oneThing: reply.verdict === "right" ? reply.oneThing?.trim() || null : null,
   };
 }
 
@@ -77,7 +82,7 @@ export async function gradeComprehension(
     system: GRADE_SYSTEM,
     user: JSON.stringify({ sentence: card.prompt, form: card.form ?? card.lemma, lemma: card.lemma, meaning: translation, answer }),
     schema: gradeReply,
-    maxTokens: 300,
+    maxTokens: 380,
     timeoutMs: 12_000,
   });
   return judgementFrom(reply, translation);
@@ -85,7 +90,7 @@ export async function gradeComprehension(
 
 export const PRODUCE_SYSTEM = `You look at a French sentence an English-speaking beginner said or typed to show they can use a word. You get JSON: the target word ("lemma"), its meaning, the task, and the learner's sentence ("answer"; it may come from speech recognition, so ignore punctuation and capitals). Describe what you see; don't grade. Reply with JSON only:
 
-{"usesWord": ..., "subject": ..., "tense": ..., "meaningInSentence": ..., "sense": ..., "mixedUpWith": ..., "mistake": ..., "explanation": ..., "corrected": ..., "example": {"fr": ..., "en": ...}}
+{"usesWord": ..., "subject": ..., "tense": ..., "meaningInSentence": ..., "sense": ..., "mixedUpWith": ..., "mistake": ..., "explanation": ..., "corrected": ..., "example": {"fr": ..., "en": ...}, "oneThing": ...}
 
 "usesWord": true if the target word appears in any form (conjugated, plural, feminine, with or without its article).
 "subject": the grammatical subject of the sentence's main verb, as one of "je", "tu", "il/elle" (il, elle, on, or a singular noun), "nous", "vous", "ils/elles" (ils, elles, or a plural noun), "none".
@@ -100,7 +105,8 @@ export const PRODUCE_SYSTEM = `You look at a French sentence an English-speaking
 "mistake": the single most important grammar mistake in the sentence, or null if there is none worth mentioning. One of: "gender" (un/une, le/la), "agreement" (an extra or missing -e/-s), "preposition", "elision" (que il → qu'il), "conjugation" (a verb form that doesn't exist or doesn't match its subject), "pronoun" (a missing or wrong reflexive pronoun: je rends compte → je me rends compte), "other". (Don't judge the tense or the subject against the task: just report them above.)
 "explanation": null if sense is "correct" and mistake is null. Otherwise one or two short sentences to the learner, second person, plain, no exclamation marks: if sense isn't "correct", explain what the word really means and what misled them; else explain the mistake's mechanism, not the rule's name.
 "corrected": null if sense is "correct" and mistake is null; otherwise their sentence with only that problem fixed.
-"example": a short, natural French sentence using the word correctly in its usual sense, with its English. Always include it.`;
+"example": a short, natural French sentence using the word correctly in its usual sense, with its English. Always include it.
+"oneThing": only when sense is "correct" and mistake is null: one short sentence, second person, worth knowing about how they used the word (a near-synonym it differs from, as retrouver differs from rencontrer; a trap later on), or null when nothing is worth saying. Null otherwise.`;
 
 const MISTAKES = ["gender", "agreement", "preposition", "elision", "conjugation", "pronoun", "other"] as const;
 
@@ -121,6 +127,7 @@ export const produceReply = z.object({
   explanation: orNull(z.string().max(600)),
   corrected: orNull(z.string().max(400)),
   example: z.object({ fr: z.string().max(300), en: z.string().max(300) }).nullish(),
+  oneThing: orNull(z.string().max(300)).optional(),
 });
 
 /** What the model saw, folded to the card's terms: "elle" and "on" are il/elle; "futur proche" is futur_proche. */
@@ -229,7 +236,7 @@ export function decideProduction(r: z.infer<typeof produceReply>, meaning: strin
     return { ...base, grade: 1, correct: false, close: false, errorKind: "wrong_form" };
   }
   if (r.mistake) return { ...base, grade: 2, correct: true, close: true, errorKind: null };
-  return { ...base, explanation: null, corrected: null, grade: 3, correct: true, close: false, errorKind: null };
+  return { ...base, explanation: null, corrected: null, grade: 3, correct: true, close: false, errorKind: null, oneThing: r.oneThing?.trim() || null };
 }
 
 const PERSON_WORDS: Record<Person, string> = {
@@ -257,7 +264,7 @@ export async function gradeProduction(
     system: PRODUCE_SYSTEM,
     user: JSON.stringify({ lemma: card.lemma, meaning: card.translation, task: taskFor(card), answer }),
     schema: produceReply,
-    maxTokens: 450,
+    maxTokens: 550,
     timeoutMs: 12_000,
   });
   return decideProduction(reply, card.translation, card.type === "inflection" ? { tense: card.tense, person: card.person } : undefined, answer);

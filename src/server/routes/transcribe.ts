@@ -20,6 +20,8 @@ const body = z.object({
     .refine((f) => f.size > 0, { error: "That recording is empty." })
     .refine((f) => f.size <= MAX_BYTES, { error: "That recording is too long. Say one or two sentences." })
     .refine((f) => /^(audio\/|video\/(mp4|webm))/.test(f.type), { error: "That isn't a recording Carnet can play." }),
+  /** French for answers (forcing it helps with an accent); "auto" for Ask, where questions are often in English. */
+  language: z.enum(["fr", "auto"]).optional(),
 });
 
 export const transcribeRoutes = new Hono<AppEnv>()
@@ -27,13 +29,13 @@ export const transcribeRoutes = new Hono<AppEnv>()
   .post("/", rateLimitByUser("transcribe", 400, 24 * 60 * 60), validate("form", body), async (c) => {
     const { ctx } = c.var;
     if (!ctx.ai) throw new AppError(503, "transcription_unavailable", "Speech isn't set up on this server. Type it instead.");
-    const file = c.req.valid("form").audio;
+    const { audio: file, language = "fr" } = c.req.valid("form");
     try {
       const heard = await ctx.ai.transcribe({
         route: "transcribe",
         audio: new Uint8Array(await file.arrayBuffer()),
         mediaType: file.type.split(";")[0] ?? file.type,
-        language: "fr",
+        ...(language === "fr" ? { language: "fr" } : {}),
         timeoutMs: 8_000, // per attempt; the client retries a server fault once
       });
       return c.json({ text: cleanTranscript(heard.text) }, 200);

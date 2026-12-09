@@ -48,3 +48,11 @@ export const MicIcon = () => (
     <path d="M2.8 7.2a4.7 4.7 0 0 0 9.4 0M7.5 11.9v1.8" {...stroke} strokeLinecap="round" />
   </svg>
 );
+
+export const AskIcon = () => (
+  <svg {...common} width={17} height={17}>
+    <circle cx="7.5" cy="7.5" r="6" {...stroke} />
+    <path d="M5.8 5.9a1.8 1.8 0 1 1 2.5 1.6c-.5.2-.8.6-.8 1.1v.4" {...stroke} strokeLinecap="round" />
+    <circle cx="7.5" cy="10.6" r=".55" fill="currentColor" />
+  </svg>
+);

@@ -15,6 +15,18 @@ const seen = (over: Partial<Parameters<typeof decideProduction>[0]> = {}) => ({
   ...over,
 });
 
+describe("one thing worth knowing (the pass screen)", () => {
+  it("comes through on a clean pass only", () => {
+    const note = "Retrouver is for meeting by arrangement; a stranger is rencontrer.";
+    expect(decideProduction(seen({ oneThing: note }), "to find again").oneThing).toBe(note);
+    expect(decideProduction(seen({ oneThing: note, mistake: "gender", explanation: "x", corrected: "y" }), "to find again").oneThing).toBeUndefined();
+    const right = judgementFrom({ verdict: "right", errorKind: null, mixedUpWith: null, meaning: "strike", explanation: null, oneThing: note }, "strike");
+    expect(right.oneThing).toBe(note);
+    const close = judgementFrom({ verdict: "close", errorKind: null, mixedUpWith: null, meaning: "strike", explanation: "x", oneThing: note }, "strike");
+    expect(close.oneThing).toBeNull();
+  });
+});
+
 describe("decideProduction", () => {
   it("passes a clean sentence and drops the fix it doesn't need", () => {
     expect(decideProduction(seen(), "to find again")).toMatchObject({ grade: 3, correct: true, close: false, errorKind: null, explanation: null, corrected: null });

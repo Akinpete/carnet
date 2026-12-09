@@ -27,7 +27,7 @@ export async function curriculumOf(db: Db, userId: string): Promise<CurriculumRo
   return row ?? { userId, stage: 1, credits: {}, stageStartedAt: Date.now(), updatedAt: Date.now() };
 }
 
-export type PoolVerb = { wordId: string; lemma: string; rung: number; origin: "dump" | "journal"; createdAt: number; pos: string; gender: "m" | "f" | null; translation: string; usageNote: string | null };
+export type PoolVerb = { wordId: string; lemma: string; rung: number; origin: "dump" | "journal" | "ask"; createdAt: number; pos: string; gender: "m" | "f" | null; translation: string; usageNote: string | null };
 
 /** The learner's verbs; with `minRung`, only those they've learned that far (PRD: rung 3 or above). */
 export async function poolVerbs(db: Db, userId: string, minRung = 1): Promise<PoolVerb[]> {
@@ -127,7 +127,7 @@ const examplesReply = z.object({
   examples: z.array(z.object({ lemma: z.string(), fr: z.string().min(4).max(200), form: z.string().min(1).max(60) })).max(6),
 });
 
-export type StageExample = { fr: string; form: string; lemma: string; origin: "dump" | "journal"; collectedAt: number };
+export type StageExample = { fr: string; form: string; lemma: string; origin: "dump" | "journal" | "ask"; collectedAt: number };
 
 /** Up to three examples of the stage, each with a different verb from the learner's pool. */
 export async function examplesFor(ctx: Ctx, stage: Stage, verbs: readonly PoolVerb[]): Promise<StageExample[]> {

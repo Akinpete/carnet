@@ -22,6 +22,7 @@ import Capture from "./routes/Capture.tsx";
 const Settings = lazy(() => import("./routes/Settings.tsx"));
 const SpeakingCheck = lazy(() => import("./routes/SpeakingCheck.tsx"));
 const JournalCheck = lazy(() => import("./routes/JournalCheck.tsx"));
+const AskCheck = lazy(() => import("./routes/AskCheck.tsx"));
 const Review = lazy(() => import("./routes/Review.tsx"));
 const Player = lazy(() => import("./session/Player.tsx"));
 const Extract = lazy(() => import("./routes/Extract.tsx"));
@@ -29,6 +30,8 @@ const Journal = lazy(() => import("./journal/Journal.tsx"));
 const JournalEntries = lazy(() => import("./journal/Journal.tsx").then((m) => ({ default: m.JournalEntries })));
 const Grammar = lazy(() => import("./grammar/Grammar.tsx"));
 const Drill = lazy(() => import("./grammar/Drill.tsx"));
+const AskList = lazy(() => import("./ask/AskList.tsx"));
+const AskThread = lazy(() => import("./ask/Thread.tsx"));
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { data: me, isPending } = useMe();
@@ -53,6 +56,8 @@ const router = createBrowserRouter([
   { path: "/inbox/:id", element: <RequireAuth><Suspense><Extract /></Suspense></RequireAuth> },
   // Grammar's add-on drills: full screen too.
   { path: "/grammar/drill/:kind", element: <RequireAuth><Suspense><Drill /></Suspense></RequireAuth> },
+  // An Ask chat: full screen, its own composer where the tab bar would be.
+  { path: "/ask/:id", element: <RequireAuth><Suspense><AskThread /></Suspense></RequireAuth> },
   {
     element: <RequireAuth><Shell /></RequireAuth>,
     children: [
@@ -62,9 +67,11 @@ const router = createBrowserRouter([
       { path: "journal/entries", element: <Suspense><JournalEntries /></Suspense> },
       { path: "journal/:date", element: <Suspense><Journal /></Suspense> },
       { path: "grammar", element: <Suspense><Grammar /></Suspense> },
+      { path: "ask", element: <Suspense><AskList /></Suspense> },
       { path: "settings", element: <Suspense><Settings /></Suspense> },
       { path: "settings/speaking", element: <Suspense><SpeakingCheck /></Suspense> },
       { path: "settings/journal", element: <Suspense><JournalCheck /></Suspense> },
+      { path: "settings/ask", element: <Suspense><AskCheck /></Suspense> },
     ],
   },
   { path: "*", element: <Navigate to="/" replace /> },

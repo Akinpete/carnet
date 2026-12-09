@@ -48,7 +48,8 @@ const BARS = 11;
 
 export type SpeechState = "idle" | "listening" | "transcribing" | "done" | "error";
 
-export function useSpeech() {
+/** "fr" for answers; "any" for questions in Ask, which are often in English. */
+export function useSpeech(language: "fr" | "any" = "fr") {
   const [state, setState] = useState<SpeechState>("idle");
   const [interim, setInterim] = useState("");
   const [text, setText] = useState("");
@@ -134,7 +135,9 @@ export function useSpeech() {
       try {
         const ext = blob.type.includes("mp4") ? "m4a" : "webm";
         const file = new File([blob], `answer.${ext}`, { type: blob.type });
-        const { text: heard } = await unwrap(api.transcribe.$post({ form: { audio: file } }));
+        const { text: heard } = await unwrap(
+          api.transcribe.$post({ form: language === "fr" ? { audio: file } : { audio: file, language: "auto" } }),
+        );
         if (!heard.trim()) return fail("Didn't catch anything. Try again, a little closer.");
         setText(heard.trim());
         setState("done");
@@ -147,13 +150,13 @@ export function useSpeech() {
     meter(stream);
     setState("listening");
     limit.current = setTimeout(() => rec.state === "recording" && rec.stop(), MAX_SECONDS * 1000);
-  }, [fail, meter, release]);
+  }, [fail, meter, release, language]);
 
   const startWebSpeech = useCallback(() => {
     const Ctor = recognitionCtor();
     if (!Ctor) return;
     const rec = new Ctor();
-    rec.lang = "fr-FR";
+    rec.lang = language === "fr" ? "fr-FR" : navigator.language || "en-US";
     rec.interimResults = true;
     rec.continuous = false;
     let final = "";
@@ -188,7 +191,7 @@ export function useSpeech() {
     recognition.current = rec;
     rec.start();
     setState("listening");
-  }, [fail]);
+  }, [fail, language]);
 
   const start = useCallback(() => {
     setError(null);

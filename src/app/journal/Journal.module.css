@@ -505,3 +505,9 @@
 .practising {
   color: var(--amber);
 }
+
+.topRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}

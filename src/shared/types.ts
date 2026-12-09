@@ -119,6 +119,8 @@ export type AnswerResult = {
     corrected: string | null;
     /** Rung 4: the word used correctly, with its English. */
     example: { fr: string; en: string } | null;
+    /** A clean pass: one thing worth knowing (the pass screen's "One thing"). */
+    oneThing?: string | null;
   };
 };
 
@@ -184,6 +186,14 @@ export type JournalStats = {
   words: { seen: number; needed: number; list: { lemma: string; seen: boolean }[] };
 };
 
+/** GET /stats/ask: the M6 gate. */
+export type AskStats = {
+  /** Chats started from a card in the last two weeks, with at least one question asked. */
+  cards: { count: number; needed: number };
+  /** Words added from chats, and whether each has come up in a daily session yet. */
+  words: { seen: number; needed: number; list: { lemma: string; seen: boolean }[] };
+};
+
 /** GET /curriculum: the Grammar tab. */
 export type CurriculumView = {
   stage: number;
@@ -201,7 +211,7 @@ export type CurriculumView = {
   };
   stages: { id: number; title: string; state: "done" | "current" | "locked" }[];
   /** Sentences built from the learner's own verbs, with where each verb came from. */
-  examples: { fr: string; form: string; lemma: string; origin: "dump" | "journal"; collectedAt: number }[];
+  examples: { fr: string; form: string; lemma: string; origin: "dump" | "journal" | "ask"; collectedAt: number }[];
   /** When the pool can't support the current stage, or the next one: what to collect. */
   shortage: { stage: number; have: number; climbing: number; needed: number; message: string } | null;
   nextShortage: { stage: number; have: number; climbing: number; needed: number; message: string } | null;

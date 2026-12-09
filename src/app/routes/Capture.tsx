@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, 
 import { Link } from "react-router";
 import type { DumpView } from "../../shared/types.ts";
 import { Button } from "../components/Button.tsx";
+import { AskLink } from "../components/AskLink.tsx";
 import { CaptureIcon, MicIcon, SettingsIcon } from "../components/icons.tsx";
 import { ApiError } from "../lib/api.ts";
 import { frenchDayLabel } from "../lib/dates.ts";
@@ -61,6 +62,7 @@ export default function Capture() {
         <h1 className={s.wordmark}>Carnet</h1>
         <div className={s.headerRight}>
           <span className={s.label}>{frenchDayLabel(new Date(), me?.timezone)}</span>
+          <AskLink />
           <Link to="/settings" className={`${s.iconLink} ${s.phoneOnly}`} aria-label="Settings">
             <SettingsIcon />
           </Link>

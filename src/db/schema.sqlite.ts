@@ -2,6 +2,7 @@
 // arrives with M5.
 import { index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import type { Card } from "../shared/cards.ts";
+import type { AskBlock, AskContext } from "../shared/ask.ts";
 import type { JournalCorrection } from "../shared/types.ts";
 import { bool, json, timestampMs } from "./columns.ts";
 
@@ -96,8 +97,10 @@ export const userWords = sqliteTable(
     reps: integer("reps").notNull().default(0),
     lapses: integer("lapses").notNull().default(0),
     isLeech: bool("is_leech").notNull().default(false),
-    origin: text("origin", { enum: ["dump", "journal"] }).notNull(),
+    origin: text("origin", { enum: ["dump", "journal", "ask"] }).notNull(),
     sourceDumpId: text("source_dump_id").references(() => dumps.id),
+    /** Words added from a chat (M6): which one, for "came out of this chat" and the gate. */
+    sourceChatId: text("source_chat_id"),
     /** The similar word the learner confused this one with; its next card contrasts the two (M3). */
     contrastWith: text("contrast_with"),
     createdAt: timestampMs("created_at").notNull(),
@@ -193,3 +196,50 @@ export const curriculumState = sqliteTable("curriculum_state", {
   stageStartedAt: timestampMs("stage_started_at").notNull(),
   updatedAt: timestampMs("updated_at").notNull(),
 });
+
+// Ask (M6): a chat, from a card or free, and its messages.
+export const ASK_ORIGINS = ["missed", "passed", "free"] as const;
+
+export const askChats = sqliteTable(
+  "ask_chats",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id),
+    title: text("title"),
+    origin: text("origin", { enum: ASK_ORIGINS }).notNull(),
+    /** The card a chat came from: one chat per answered card, reopened on a second tap. */
+    sessionId: text("session_id"),
+    wordId: text("word_id"),
+    /** What the model is shown about the card, assembled by the server and frozen. */
+    context: json<AskContext>("context"),
+    /** The day it started, in the learner's time zone: chats are listed by day. */
+    day: text("day").notNull(),
+    preview: text("preview"),
+    messageCount: integer("message_count").notNull().default(0),
+    createdAt: timestampMs("created_at").notNull(),
+    updatedAt: timestampMs("updated_at").notNull(),
+  },
+  (t) => [index("ask_user_updated").on(t.userId, t.updatedAt), index("ask_user_card").on(t.userId, t.sessionId, t.wordId)],
+);
+
+export const ASK_ROLES = ["learner", "carnet"] as const;
+
+export const askMessages = sqliteTable(
+  "ask_messages",
+  {
+    /** The learner's messages take the client's id, so a resent message is recognised. */
+    id: text("id").primaryKey(),
+    chatId: text("chat_id").notNull(),
+    userId: text("user_id").notNull(),
+    role: text("role", { enum: ASK_ROLES }).notNull(),
+    text: text("text").notNull(),
+    blocks: json<AskBlock[]>("blocks"),
+    chips: json<string[]>("chips"),
+    /** A reply answers one message. */
+    replyTo: text("reply_to"),
+    createdAt: timestampMs("created_at").notNull(),
+  },
+  (t) => [index("askm_chat").on(t.chatId, t.createdAt), index("askm_user").on(t.userId, t.createdAt)],
+);

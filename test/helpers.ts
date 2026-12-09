@@ -1,7 +1,7 @@
 // Calls the app directly (not through SELF) so a test can swap the model for
 // a fake, while keeping the real local D1 and KV from cloudflare.config.ts.
 import { createExecutionContext, env, waitOnExecutionContext } from "cloudflare:test";
-import { AiError, type Ai, type ChatRequest, type Tts } from "../src/server/ai.ts";
+import { AiError, type Ai, type ChatRequest, type StreamRequest, type Tts } from "../src/server/ai.ts";
 import type { Web } from "../src/server/ctx.ts";
 import { app } from "../src/server/app.ts";
 import { cloudflareCtx } from "../src/worker/index.ts";
@@ -68,13 +68,24 @@ export function fakeAi(
   speech: Record<string, string> = {},
   /** Replies for other routes (grade, generate), from the request's user text. Throw to fail the call. */
   handlers: Partial<Record<ChatRequest<unknown>["route"], (user: string, system: string) => unknown>> = {},
-): Ai & { calls: string[]; routes: string[] } {
+  /** Ask: the whole streamed reply for a conversation. Throw to fail the call. */
+  converse: (req: StreamRequest) => string = () => "Je ne sais pas.",
+): Ai & { calls: string[]; routes: string[]; streams: StreamRequest[] } {
+  const streams: StreamRequest[] = [];
   const calls: string[] = [];
   const routes: string[] = [];
   const entries = Object.values(words).filter((w) => w.kind === "word");
   return {
     calls,
     routes,
+    streams,
+    async *stream(req) {
+      streams.push(req);
+      routes.push(req.route);
+      const text = converse(req);
+      // In small pieces, as a real stream arrives: markers can split across them.
+      for (let i = 0; i < text.length; i += 7) yield text.slice(i, i + 7);
+    },
     async transcribe(req) {
       const key = new TextDecoder().decode(req.audio);
       calls.push(`audio:${key}`);

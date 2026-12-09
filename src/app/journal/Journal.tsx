@@ -2,6 +2,7 @@
 // A ruled page: the ruling is the page's background, ruled before anything is
 // written, and every row's line-height is the rule, so text sits on the lines.
 // No rich-text library: plain inputs styled to the rule.
+import { AskLink } from "../components/AskLink.tsx";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Link, useParams } from "react-router";
 import type { JournalLine } from "../../shared/types.ts";
@@ -68,8 +69,11 @@ export default function Journal() {
             Entries
           </Link>
           <h1 className={s.title}>{frenchLongDay(date)}</h1>
-          <span className={s.saved} aria-live="polite">
-            {day.isFetching ? "" : "Saved"}
+          <span className={s.topRight}>
+            <span className={s.saved} aria-live="polite">
+              {day.isFetching ? "" : "Saved"}
+            </span>
+            <AskLink />
           </span>
         </header>
         <div className={s.status}>

@@ -719,3 +719,189 @@
   flex-wrap: wrap;
   gap: 8px 16px;
 }
+
+/* ---------- The pass screen (M6; canvas "Correct — pass state") ---------- */
+.passGround {
+  background: color-mix(in srgb, var(--good) 9%, var(--paper));
+}
+
+.pass {
+  min-height: 100dvh;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: calc(env(safe-area-inset-top) + 40px) var(--gutter) calc(env(safe-area-inset-bottom) + 24px);
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.passTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.passLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--good);
+}
+
+.passBody {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.passCard {
+  padding: 22px 24px;
+  border: 1px solid color-mix(in srgb, var(--good) 22%, var(--line-soft));
+  border-radius: var(--radius-card);
+  background: var(--paper-raised);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.passSaid {
+  font-family: var(--font-display);
+  font-size: 30px;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.passLine {
+  font-size: 16px;
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+
+.passAnother {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ink-label);
+}
+
+.passNext {
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: var(--ink-muted);
+}
+
+.passNext > span:first-child {
+  color: var(--good);
+}
+
+.passRung {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--good);
+}
+
+.passFoot {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.countdown {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.countdownTrack {
+  flex: 1 1 auto;
+  height: 2px;
+  background: var(--line-soft);
+  overflow: hidden;
+}
+
+.countdownBar {
+  display: block;
+  height: 100%;
+  width: 100%;
+  background: var(--good);
+  transform-origin: left;
+  animation: countdown linear forwards;
+}
+
+@keyframes countdown {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .countdownBar {
+    animation: none;
+    transform: scaleX(0.5);
+  }
+}
+
+.passButtons {
+  display: flex;
+  gap: 12px;
+}
+
+.passButtons > :last-child {
+  flex: 1 1 auto;
+}
+
+/* Ask AI: on the pass screen and the correction slide. */
+.askButton {
+  min-height: 52px;
+  padding: 0 18px;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid var(--warm-line);
+  border-radius: var(--radius-control);
+  background: transparent;
+  font-size: 15px;
+  color: var(--amber);
+  cursor: pointer;
+}
+
+.askButton:hover:not(:disabled) {
+  border-color: var(--amber);
+}
+
+/* Under a quick verdict (rungs 1–2, translation): a quiet way in. */
+.askAbout {
+  align-self: flex-start;
+  min-height: var(--touch);
+  padding: 0 2px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 0;
+  background: transparent;
+  font-size: 14px;
+  color: var(--amber);
+  cursor: pointer;
+}
+
+.correctionButtons {
+  width: 100%;
+  display: flex;
+  gap: 12px;
+}
+
+.correctionButtons > :last-child {
+  flex: 1 1 auto;
+}

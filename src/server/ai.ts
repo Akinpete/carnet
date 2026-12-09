@@ -5,7 +5,7 @@ import { Buffer } from "node:buffer";
 import type { ZodType } from "zod";
 
 /** Named routes: the gateway keys caching, limits and cost attribution off them. */
-export type AiRoute = "extract" | "enrich" | "generate" | "grade" | "diagnose" | "speak" | "transcribe";
+export type AiRoute = "extract" | "enrich" | "generate" | "grade" | "diagnose" | "speak" | "transcribe" | "ask";
 
 export type ChatRequest<T> = {
   route: AiRoute;
@@ -23,6 +23,16 @@ export type ChatRequest<T> = {
   noCache?: boolean;
 };
 
+/** A conversation, streamed back as text. Personal (Ask): never cached. */
+export type StreamRequest = {
+  route: AiRoute;
+  system: string;
+  messages: { role: "user" | "assistant"; content: string }[];
+  maxTokens: number;
+  timeoutMs?: number;
+  temperature?: number;
+};
+
 export type TranscribeRequest = {
   route: "transcribe";
   audio: Uint8Array;
@@ -35,6 +45,8 @@ export type TranscribeRequest = {
 export interface Ai {
   /** Returns the model's JSON reply, validated against `schema`. Throws `AiError`. */
   chat<T>(request: ChatRequest<T>): Promise<T>;
+  /** The reply as it's written, piece by piece. Throws `AiError` (before or during). */
+  stream(request: StreamRequest): AsyncIterable<string>;
   /** Speech to text. Throws `AiError`; `null` from the factory when no model is set. */
   transcribe(request: TranscribeRequest): Promise<{ text: string }>;
 }
@@ -71,6 +83,46 @@ function parseJson(content: string): unknown {
   const end = text.lastIndexOf("}");
   if (start === -1 || end < start) throw new AiError("The model didn't return JSON.", true);
   return JSON.parse(text.slice(start, end + 1));
+}
+
+type Delta = { choices?: { delta?: { content?: string | { type?: string; text?: string }[] | null } }[] };
+
+/** OpenAI-style server-sent events: one `data: {json}` per line, `data: [DONE]` at the end. */
+export async function* readSse(body: ReadableStream<Uint8Array>): AsyncIterable<string> {
+  const decoder = new TextDecoder();
+  let buffer = "";
+  const reader = body.getReader();
+  try {
+    for (;;) {
+      let chunk: ReadableStreamReadResult<Uint8Array>;
+      try {
+        chunk = await reader.read();
+      } catch (err) {
+        throw new AiError(`The model's stream broke off (${String(err)}).`, true);
+      }
+      if (chunk.done) break;
+      buffer += decoder.decode(chunk.value, { stream: true });
+      let nl: number;
+      while ((nl = buffer.indexOf("\n")) !== -1) {
+        const line = buffer.slice(0, nl).trim();
+        buffer = buffer.slice(nl + 1);
+        if (!line.startsWith("data:")) continue;
+        const data = line.slice(5).trim();
+        if (data === "[DONE]") return;
+        let parsed: Delta;
+        try {
+          parsed = JSON.parse(data) as Delta;
+        } catch {
+          continue;
+        }
+        const c = parsed.choices?.[0]?.delta?.content;
+        const text = Array.isArray(c) ? c.filter((p) => p.type === "text").map((p) => p.text ?? "").join("") : c;
+        if (text) yield text;
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
 }
 
 export function createGatewayAi(config: GatewayConfig): Ai {
@@ -128,6 +180,20 @@ export function createGatewayAi(config: GatewayConfig): Ai {
       }
     },
 
+
+    async *stream({ route, system, messages, maxTokens, timeoutMs = 60_000, temperature = 0.4 }) {
+      const body = JSON.stringify({
+        model: config.model,
+        messages: [{ role: "system", content: system }, ...messages],
+        stream: true,
+        temperature,
+        max_tokens: maxTokens,
+      });
+      const headers = { "content-type": "application/json", "cf-aig-skip-cache": "true" };
+      const res = await send(`${base}/chat/completions`, { method: "POST", headers, body }, route, timeoutMs);
+      if (!res.body) throw new AiError("The model returned no stream.", true);
+      yield* readSse(res.body);
+    },
 
     async chat({ route, system, user, image, schema, cacheTtlSeconds, timeoutMs = 25_000, maxTokens = 1024, noCache }) {
       const body = JSON.stringify({

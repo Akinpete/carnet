@@ -1,6 +1,7 @@
 // The Grammar tab (canvas Curriculum.dc.html): the current stage, taught with
 // the learner's own verbs, its gate, the stages ahead, and an honest note when
 // the pool can't support a stage yet.
+import { AskLink } from "../components/AskLink.tsx";
 import { useNavigate } from "react-router";
 import type { CurriculumView } from "../../shared/types.ts";
 import { Button } from "../components/Button.tsx";
@@ -35,6 +36,7 @@ export default function Grammar() {
             Stage {t.stage} of {t.total}
           </span>
         ) : null}
+        <AskLink />
       </header>
       {curriculum.isPending ? null : !t ? (
         <div className={s.note}>Couldn't load your grammar progress. Check your connection and try again.</div>
@@ -86,7 +88,7 @@ function Body({ t }: { t: CurriculumView }) {
                   <Marked fr={e.fr} form={e.form} />
                 </p>
                 <p className={s.exampleMeta}>
-                  <span lang="fr">{e.lemma}</span> · {e.origin === "journal" ? "from your journal" : "collected"} {shortDate(e.collectedAt)}
+                  <span lang="fr">{e.lemma}</span> · {e.origin === "journal" ? "from your journal" : e.origin === "ask" ? "from a chat" : "collected"} {shortDate(e.collectedAt)}
                 </p>
               </li>
             ))}

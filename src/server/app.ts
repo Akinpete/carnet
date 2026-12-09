@@ -4,6 +4,7 @@ import { requestId } from "hono/request-id";
 import { secureHeaders } from "hono/secure-headers";
 import type { AppEnv } from "./env.ts";
 import { notFound, onError } from "./middleware/onError.ts";
+import { askRoutes, askStream } from "./routes/ask.ts";
 import { audioRoutes } from "./routes/audio.ts";
 import { auth } from "./routes/auth.ts";
 import { curriculumRoutes } from "./routes/curriculum.ts";
@@ -23,7 +24,9 @@ const api = new Hono<AppEnv>()
   .route("/audio", audioRoutes)
   .route("/stats", statsRoutes)
   .route("/journal", journalRoutes)
-  .route("/curriculum", curriculumRoutes);
+  .route("/curriculum", curriculumRoutes)
+  .route("/ask", askStream)
+  .route("/ask", askRoutes);
 
 export const app = new Hono<AppEnv>()
   .use(requestId())

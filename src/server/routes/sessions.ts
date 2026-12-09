@@ -486,6 +486,7 @@ export const sessionRoutes = new Hono<AppEnv>()
               explanation: judged.explanation,
               corrected: judged.corrected ?? null,
               example: judged.example ?? null,
+              oneThing: judged.oneThing ?? null,
             },
           }
         : {}),
