@@ -3,9 +3,9 @@
 // were answered by time of day, and the latest diagnoses to spot-check.
 import { and, desc, eq, isNotNull, lt } from "drizzle-orm";
 import { Hono } from "hono";
-import { reviews, sessionsGenerated, users, words } from "../../db/schema.sqlite.ts";
+import { journalEntries, reviews, sessionsGenerated, userWords, users, words } from "../../db/schema.sqlite.ts";
 import { isSpeaking } from "../../shared/cards.ts";
-import type { SpeakingStats } from "../../shared/types.ts";
+import type { JournalStats, SpeakingStats } from "../../shared/types.ts";
 import type { AppEnv } from "../env.ts";
 import { requireAuth } from "../middleware/auth.ts";
 
@@ -20,7 +20,59 @@ function partOfDay(ms: number, timeZone: string): Part {
   return hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening";
 }
 
-export const statsRoutes = new Hono<AppEnv>().use(requireAuth).get("/speaking", async (c) => {
+export const JOURNAL_ENTRIES = 10;
+export const JOURNAL_WORDS = 5;
+
+export const statsRoutes = new Hono<AppEnv>().use(requireAuth)
+  // The M4 gate: days written in attempt mode, and journal words since seen in a real session.
+  .get("/journal", async (c) => {
+    const { ctx, user } = c.var;
+    const lines = await ctx.db
+      .select({ date: journalEntries.entryDate, mode: journalEntries.mode, attempt: journalEntries.attempt })
+      .from(journalEntries)
+      .where(eq(journalEntries.userId, user.id))
+      .all();
+    // An entry counts when the learner wrote French themselves that day (attempt, or hint then attempt).
+    const days = new Map<string, number>();
+    for (const l of lines) if (l.attempt) days.set(l.date, (days.get(l.date) ?? 0) + 1);
+
+    const fromJournal = await ctx.db
+      .select({ wordId: userWords.wordId, lemma: words.lemma, createdAt: userWords.createdAt })
+      .from(userWords)
+      .innerJoin(words, eq(words.id, userWords.wordId))
+      .where(and(eq(userWords.userId, user.id), eq(userWords.origin, "journal")))
+      .orderBy(desc(userWords.createdAt))
+      .all();
+    // Seen in a session: reviewed in one of the daily sessions (practice doesn't count).
+    const realSessions = new Set(
+      (
+        await ctx.db
+          .select({ id: sessionsGenerated.id, slot: sessionsGenerated.slot })
+          .from(sessionsGenerated)
+          .where(eq(sessionsGenerated.userId, user.id))
+          .all()
+      )
+        .filter((x) => x.slot !== "practice")
+        .map((x) => x.id),
+    );
+    const reviewed = await ctx.db
+      .select({ wordId: reviews.wordId, sessionId: reviews.sessionId })
+      .from(reviews)
+      .where(eq(reviews.userId, user.id))
+      .all();
+    const seen = new Set(reviewed.filter((r) => r.sessionId && realSessions.has(r.sessionId)).map((r) => r.wordId));
+
+    const view: JournalStats = {
+      entries: { count: days.size, needed: JOURNAL_ENTRIES, days: [...days].sort((a, b) => (a[0] < b[0] ? 1 : -1)).map(([date, lines]) => ({ date, lines })) },
+      words: {
+        seen: fromJournal.filter((w) => seen.has(w.wordId)).length,
+        needed: JOURNAL_WORDS,
+        list: fromJournal.map((w) => ({ lemma: w.lemma, seen: seen.has(w.wordId) })),
+      },
+    };
+    return c.json(view, 200);
+  })
+  .get("/speaking", async (c) => {
   const { ctx, user } = c.var;
   const tz = (await ctx.db.select({ timezone: users.timezone }).from(users).where(eq(users.id, user.id)).get())?.timezone ?? "UTC";
 

@@ -21,6 +21,7 @@ import Capture from "./routes/Capture.tsx";
 // Capture is the only screen in the initial bundle; the rest load on demand.
 const Settings = lazy(() => import("./routes/Settings.tsx"));
 const SpeakingCheck = lazy(() => import("./routes/SpeakingCheck.tsx"));
+const JournalCheck = lazy(() => import("./routes/JournalCheck.tsx"));
 const Review = lazy(() => import("./routes/Review.tsx"));
 const Player = lazy(() => import("./session/Player.tsx"));
 const Extract = lazy(() => import("./routes/Extract.tsx"));
@@ -60,6 +61,7 @@ const router = createBrowserRouter([
       { path: "grammar", element: <Suspense><Grammar /></Suspense> },
       { path: "settings", element: <Suspense><Settings /></Suspense> },
       { path: "settings/speaking", element: <Suspense><SpeakingCheck /></Suspense> },
+      { path: "settings/journal", element: <Suspense><JournalCheck /></Suspense> },
     ],
   },
   { path: "*", element: <Navigate to="/" replace /> },

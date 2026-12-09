@@ -173,3 +173,11 @@ export type JournalDay = { date: string; lines: JournalLine[] };
 
 /** GET /journal: the days written, newest first. */
 export type JournalIndex = { days: { date: string; lines: number; fixes: number }[] };
+
+/** GET /stats/journal: the M4 gate, measured. */
+export type JournalStats = {
+  /** Days with at least one line the learner wrote in French themselves. */
+  entries: { count: number; needed: number; days: { date: string; lines: number }[] };
+  /** Words from journal mistakes, and whether each has come up in a daily session yet. */
+  words: { seen: number; needed: number; list: { lemma: string; seen: boolean }[] };
+};

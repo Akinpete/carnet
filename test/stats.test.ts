@@ -3,7 +3,7 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import type { Card } from "../src/shared/cards.ts";
-import type { AnswerResult, SessionView, SpeakingStats } from "../src/shared/types.ts";
+import type { AnswerResult, JournalStats, SessionView, SpeakingStats } from "../src/shared/types.ts";
 import { fakeAi, newLearner, RETROUVER } from "./helpers.ts";
 
 const json = async <T>(res: Response) => (await res.json()) as T;
@@ -62,5 +62,38 @@ describe("GET /stats/speaking", () => {
       errorKind: "confused_pair",
       diagnosis: { explanation: "That's rencontrer.", corrected: "j'ai rencontré une amie", mixedUpWith: "rencontrer" },
     });
+  });
+});
+
+describe("GET /stats/journal", () => {
+  const SOUVENIR = { kind: "word", lemma: "se souvenir", pos: "verb", gender: null, translation: "to remember", gloss: null, usageNote: null, distractors: ["to arrive", "to suffer", "to leave"] };
+  const ai = () =>
+    fakeAi({ "se souvenir": SOUVENIR }, {}, {}, {
+      grade: (user) => {
+        const { attempt } = JSON.parse(user) as { attempt: string };
+        return attempt.includes("rappelé")
+          ? { french: "Le patron s'est souvenu de mon nom.", fixes: [{ wrong: "a rappelé", right: "s'est souvenu de" }], explanation: "x", learn: [{ lemma: "se souvenir", pos: "verb" }] }
+          : { french: attempt, fixes: [], explanation: null, learn: [] };
+      },
+      generate: () => ({ french: "Bonjour.", learn: [] }),
+    });
+
+  it("counts days written yourself, not shown ones, and journal words once seen in a real session", async () => {
+    const me = await newLearner(ai());
+    await me.call("/journal/2026-12-07/lines", { body: { english: "Hello.", mode: "reveal" } }); // shown: doesn't count
+    await me.call("/journal/2026-12-08/lines", { body: { english: "The owner remembered my name.", mode: "attempt", attempt: "Le patron a rappelé mon nom." } });
+    await me.call("/journal/2026-12-08/lines", { body: { english: "Good.", mode: "attempt", attempt: "Bien." } });
+
+    let stats = await json<JournalStats>(await me.call("/stats/journal"));
+    expect(stats.entries).toEqual({ count: 1, needed: 10, days: [{ date: "2026-12-08", lines: 2 }] });
+    expect(stats.words).toEqual({ seen: 0, needed: 5, list: [{ lemma: "se souvenir", seen: false }] });
+
+    // Practice doesn't count; a daily session does.
+    await me.call("/sessions/practice/start", { body: {} });
+    const { session } = await json<{ session: SessionView }>(await me.call("/sessions/morning/start", { body: {} }));
+    const card = session.cards[0] as Card;
+    await me.call(`/sessions/${session.id}/answer`, { body: { wordId: card.wordId, dontKnow: true } });
+    stats = await json<JournalStats>(await me.call("/stats/journal"));
+    expect(stats.words).toMatchObject({ seen: 1, list: [{ lemma: "se souvenir", seen: true }] });
   });
 });
