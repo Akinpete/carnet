@@ -99,6 +99,13 @@ export type AnswerResult = {
   next: { rung: number; intervalDays: number; dueOn: string };
   /** Practice: graded, but the word's schedule didn't move. */
   practice?: true;
+  /** Translation cards: how each word did, and the correction for EN → FR. */
+  translation?: {
+    words: { lemma: string; grade: number; errorKind: string | null }[];
+    explanation: string | null;
+    corrected: string | null;
+    fixes: { wrong: string; right: string }[];
+  };
   /** Model-graded cards (rung 3 and up) only. */
   judged?: {
     /** Right idea, not quite there: passes, but the word stays on its rung. */

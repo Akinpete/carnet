@@ -117,7 +117,27 @@ export type ContrastCard = CardBase & {
   items: { fr: string; en: string; choices: [string, string]; answerIndex: 0 | 1 }[];
 };
 
+/**
+ * Translation (M4): a sentence built from two or three pool words, translated
+ * one way or the other. Stands in for those words' cards; each word is graded
+ * on its own.
+ */
+export type TranslationCard = CardBase & {
+  rung: 3;
+  type: "translation";
+  direction: "fr-en" | "en-fr";
+  /** The sentence to translate, in the source language. */
+  prompt: string;
+  /** A good translation into the target language, shown after answering. */
+  reference: string;
+  /** The words practised: the card's wordId is the first. `form` is how each appears in the French. */
+  words: { wordId: string; lemma: string; translation: string; form: string }[];
+  /** The French sentence (the prompt for fr-en, the reference for en-fr). */
+  french: string;
+};
+
 export type Card =
+  | TranslationCard
   | RecognitionCard
   | RecallCard
   | ComprehensionCard

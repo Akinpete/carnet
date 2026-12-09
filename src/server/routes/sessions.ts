@@ -1,8 +1,8 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { reviews, SESSION_SLOTS, sessionsGenerated, SLOTS, userWords, users, words } from "../../db/schema.sqlite.ts";
-import { constraintKey, gradeLocally, isLocal, isSpeaking, MAX_RUNG, type LocalAnswer } from "../../shared/cards.ts";
+import { constraintKey, gradeLocally, isLocal, isSpeaking, MAX_RUNG, type Card, type LocalAnswer } from "../../shared/cards.ts";
 import type { AnswerResult, SessionSlot, SessionView, TodayView } from "../../shared/types.ts";
 import type { Ctx } from "../ctx.ts";
 import type { AppEnv } from "../env.ts";
@@ -11,7 +11,9 @@ import { newId } from "../ids.ts";
 import { addDays, todayIn } from "../lib/dates.ts";
 import { requireAuth } from "../middleware/auth.ts";
 import { idempotency } from "../middleware/idempotency.ts";
+import type { BatchItem } from "drizzle-orm/batch";
 import { AiError } from "../ai.ts";
+import { gradeTranslation, type TranslationJudgement } from "../services/translation.ts";
 import { gradeComprehension, gradeProduction, type Judgement } from "../services/grade.ts";
 import { schedule, type Grade, type Rung } from "../services/scheduler.ts";
 import {
@@ -19,6 +21,7 @@ import {
   chooseConstraints,
   countPracticeWords,
   ensureContrasts,
+  withTranslation,
   ensureExamples,
   selectPracticeWords,
   selectSessionWords,
@@ -55,18 +58,117 @@ async function todaysSessions(ctx: Ctx, userId: string, forDate: string) {
     .sort((a, b) => SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot));
   return Promise.all(
     real.map(async (r) => {
-      const answered = (await answeredIn(ctx, r.id)).length;
+      const answered = (await answeredIn(ctx, r.id, r.cards)).length;
       return { row: r, answered, done: r.completedAt !== null || answered >= r.cards.length };
     }),
   );
 }
 
-async function answeredIn(ctx: Ctx, sessionId: string) {
+/** One entry per answered card. A translation card writes a review per word; only its own word counts here. */
+async function answeredIn(ctx: Ctx, sessionId: string, cards?: readonly Card[]) {
   const rows = await ctx.db
     .select({ wordId: reviews.wordId, grade: reviews.grade })
     .from(reviews)
     .where(eq(reviews.sessionId, sessionId));
-  return rows.map((r) => ({ wordId: r.wordId, correct: r.grade >= 2 }));
+  const own = cards ? new Set(cards.map((k) => k.wordId)) : null;
+  return rows.filter((r) => !own || own.has(r.wordId)).map((r) => ({ wordId: r.wordId, correct: r.grade >= 2 }));
+}
+
+type AnswerBody = { wordId: string; text?: string; dontKnow?: true; latencyMs?: number };
+
+/**
+ * A translation card answers for each of its words: one grading call, then a
+ * review and a schedule update per word, all or nothing. Practice grades but
+ * leaves the schedule alone, as for every card.
+ */
+async function answerTranslation(
+  ctx: Ctx,
+  userId: string,
+  session: typeof sessionsGenerated.$inferSelect,
+  card: Extract<Card, { type: "translation" }>,
+  body: AnswerBody,
+): Promise<AnswerResult> {
+  const ids = card.words.map((w) => w.wordId);
+  const done = await ctx.db
+    .select({ id: reviews.id })
+    .from(reviews)
+    .where(and(eq(reviews.sessionId, session.id), inArray(reviews.wordId, ids)))
+    .get();
+  if (done) throw new AppError(409, "already_answered", "That card has already been answered.");
+
+  const given = body.text?.trim() ?? "";
+  let judged: TranslationJudgement;
+  if (!given || body.dontKnow) {
+    judged = { results: card.words.map((w) => ({ wordId: w.wordId, lemma: w.lemma, grade: 0, errorKind: "forgot" })), explanation: null, corrected: null, fixes: [] };
+  } else {
+    try {
+      judged = await gradeTranslation(ctx, card, given);
+    } catch (err) {
+      console.error("translation grading failed", session.id, err);
+      throw new AppError(503, "grading_failed", "Couldn't check that answer just now. Try again.");
+    }
+  }
+
+  const practice = session.slot === "practice";
+  const today = await userToday(ctx, userId);
+  const states = await ctx.db
+    .select()
+    .from(userWords)
+    .where(and(eq(userWords.userId, userId), inArray(userWords.wordId, ids)))
+    .all();
+  const writes: BatchItem<"sqlite">[] = [];
+  let first: AnswerResult["next"] | null = null;
+  for (const r of judged.results) {
+    const state = states.find((x) => x.wordId === r.wordId);
+    if (!state) continue;
+    const next = schedule(
+      { rung: state.rung as Rung, ease: state.ease, intervalDays: state.intervalDays, reps: state.reps, lapses: state.lapses, isLeech: state.isLeech },
+      r.grade,
+      MAX_RUNG,
+    );
+    const dueOn = addDays(today, next.intervalDays);
+    first ??= practice ? { rung: state.rung, intervalDays: state.intervalDays, dueOn: state.dueOn } : { rung: next.rung, intervalDays: next.intervalDays, dueOn };
+    writes.push(
+      ctx.db.insert(reviews).values({
+        id: newId("rev"),
+        userId,
+        wordId: r.wordId,
+        sessionId: session.id,
+        rung: 3,
+        grade: r.grade,
+        errorKind: r.errorKind,
+        answerText: given || null,
+        latencyMs: body.latencyMs ?? null,
+        diagnosis: given ? { explanation: judged.explanation, corrected: judged.corrected, mixedUpWith: null, meaning: null } : null,
+        createdAt: Date.now(),
+      }),
+    );
+    if (!practice) {
+      writes.push(
+        ctx.db
+          .update(userWords)
+          .set({ ...next, dueOn })
+          .where(and(eq(userWords.userId, userId), eq(userWords.wordId, r.wordId))),
+      );
+    }
+  }
+  if (writes.length === 0) throw new AppError(404, "word_not_found", "Those words aren't in your pool any more.");
+  await ctx.tx(writes as [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]]);
+
+  const correct = judged.results.every((r) => r.grade >= 2);
+  return {
+    correct,
+    expected: card.reference,
+    accentSlip: false,
+    next: first ?? { rung: 3, intervalDays: 1, dueOn: today },
+    ...(practice ? { practice: true as const } : {}),
+    translation: {
+      words: judged.results.map((r) => ({ lemma: r.lemma, grade: r.grade, errorKind: r.errorKind })),
+      explanation: judged.explanation,
+      corrected: judged.corrected,
+      fixes: judged.fixes,
+    },
+  };
 }
 
 async function ownedSession(ctx: Ctx, userId: string, id: string) {
@@ -136,7 +238,7 @@ export const sessionRoutes = new Hono<AppEnv>()
         chooseConstraints(ctx.db, user.id, practiceWords),
         ensureContrasts(ctx, practiceWords),
       ]);
-      const cards = buildCards(practiceWords, Math.random, practiceConstraints, practiceContrasts);
+      const cards = await withTranslation(ctx, practiceWords, buildCards(practiceWords, Math.random, practiceConstraints, practiceContrasts));
       if (cards.length === 0) {
         throw new AppError(409, "nothing_to_practise", "Nothing to practise yet. Words you've reviewed come back here until they're due.");
       }
@@ -158,7 +260,7 @@ export const sessionRoutes = new Hono<AppEnv>()
         }
         const due = await ensureExamples(ctx, await selectSessionWords(ctx.db, user.id, today));
         const [constraints, contrasts] = await Promise.all([chooseConstraints(ctx.db, user.id, due), ensureContrasts(ctx, due)]);
-        const cards = buildCards(due, Math.random, constraints, contrasts);
+        const cards = await withTranslation(ctx, due, buildCards(due, Math.random, constraints, contrasts));
         if (cards.length === 0) {
           throw new AppError(409, "nothing_due", "Nothing is due right now. Add some words, or practise the ones you have.");
         }
@@ -175,7 +277,7 @@ export const sessionRoutes = new Hono<AppEnv>()
       slot: session.slot,
       forDate: session.forDate,
       cards: session.cards,
-      answered: await answeredIn(ctx, session.id),
+      answered: await answeredIn(ctx, session.id, session.cards),
       completed: session.completedAt !== null,
     };
     return c.json({ session: view }, 200);
@@ -194,6 +296,10 @@ export const sessionRoutes = new Hono<AppEnv>()
       .where(and(eq(reviews.sessionId, session.id), eq(reviews.wordId, body.wordId)))
       .get();
     if (already) throw new AppError(409, "already_answered", "That card has already been answered.");
+
+    if (card.type === "translation") {
+      return c.json(await answerTranslation(ctx, user.id, session, card, body), 200);
+    }
 
     const state = await ctx.db
       .select()
@@ -365,6 +471,6 @@ export const sessionRoutes = new Hono<AppEnv>()
     if (session.completedAt === null) {
       await ctx.db.update(sessionsGenerated).set({ completedAt: Date.now() }).where(eq(sessionsGenerated.id, session.id));
     }
-    const answered = await answeredIn(ctx, session.id);
+    const answered = await answeredIn(ctx, session.id, session.cards);
     return c.json({ total: session.cards.length, answered: answered.length, correct: answered.filter((a) => a.correct).length }, 200);
   });

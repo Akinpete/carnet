@@ -95,6 +95,6 @@ describe("practice", () => {
     const a = await json<{ session: SessionView }>(await start(me, "practice"));
     const b = await json<{ session: SessionView }>(await start(me, "practice"));
     expect(b.session.id).not.toBe(a.session.id);
-    expect(b.session.cards.map((c) => c.type === "recognition" ? c.prompt : c.type === "recall" ? c.answer : c.lemma)).toEqual(["la grève"]);
+    expect(b.session.cards.map((c) => (c.type === "recognition" ? c.prompt : c.type === "recall" ? c.answer : c.type === "translation" ? c.prompt : c.lemma))).toEqual(["la grève"]);
   });
 });

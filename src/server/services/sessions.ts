@@ -9,6 +9,7 @@ import { dumpCandidates, reviews, userWords, words } from "../../db/schema.sqlit
 import { constraintKey, MAX_RUNG, PERSONS, TENSES, type Card, type ContrastCard, type Person, type Tense } from "../../shared/cards.ts";
 import type { Ctx, Db } from "../ctx.ts";
 import { orNull } from "./enrich.ts";
+import { makeTranslation } from "./translation.ts";
 
 export const MAX_DUE = 15;
 export const MAX_LEECHES = 3;
@@ -253,6 +254,40 @@ export async function ensureContrasts(
     made.set(w.wordId, { other: v.other, difference: v.difference.trim(), items });
   });
   return made;
+}
+
+/** Words per translation card, and how many such cards a session gets. */
+export const TRANSLATION_WORDS = 3;
+
+/**
+ * One translation card per session (M4) when two or more words are at rung 3
+ * or above: it takes their place, so it reviews them all in one sentence.
+ * Words with a pending contrast keep their contrast card. Without a sentence,
+ * nothing changes.
+ */
+export async function withTranslation(
+  ctx: Ctx,
+  selected: SelectedWord[],
+  cards: Card[],
+  random: () => number = Math.random,
+): Promise<Card[]> {
+  const contrasted = new Set(cards.filter((c) => c.type === "contrast").map((c) => c.wordId));
+  const eligible = selected.filter((w) => Math.min(w.rung, MAX_RUNG) >= 3 && !contrasted.has(w.wordId)).slice(0, TRANSLATION_WORDS);
+  if (eligible.length < 2) return cards;
+  const direction = random() < 0.5 ? "fr-en" : "en-fr";
+  const made = await makeTranslation(
+    ctx,
+    eligible.map((w) => ({ wordId: w.wordId, lemma: w.lemma, translation: w.translation })),
+    direction,
+  );
+  if (!made) return cards;
+  const first = eligible[0]!;
+  const card: Card = { ...made, pos: first.pos, gender: first.gender, usageNote: null };
+  const covered = new Set(eligible.map((w) => w.wordId));
+  const at = cards.findIndex((c) => covered.has(c.wordId));
+  const rest = cards.filter((c) => !covered.has(c.wordId));
+  rest.splice(Math.max(0, Math.min(at, rest.length)), 0, card);
+  return rest;
 }
 
 export type Constraint = { tense: Tense; person: Person };

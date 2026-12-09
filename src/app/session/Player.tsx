@@ -3,7 +3,7 @@
 // record and reconciles if it ever disagrees. An answer that fails to save
 // is retried and never stops the session. Rung 3 is judged by the model and
 // is never optimistic: it shows "Checking…" until the grade arrives.
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { contrastChoice, gradeLocally, isLocal, stripAccents, type Card, type LocalAnswer, type LocalResult } from "../../shared/cards.ts";
 import type { AnswerResult, SessionView } from "../../shared/types.ts";
@@ -11,6 +11,7 @@ import { Button } from "../components/Button.tsx";
 import { Sheet } from "../components/Sheet.tsx";
 import { useToast } from "../components/Toast.tsx";
 import { ApiError } from "../lib/api.ts";
+import { typeAccents } from "../lib/journal.ts";
 import { posLabel } from "../lib/labels.ts";
 import { isPlaySlot, useAnswer, useCompleteSession, useStartSession } from "../lib/review.ts";
 import { Correction } from "./Correction.tsx";
@@ -290,6 +291,16 @@ function Session() {
           <RecognitionView key={card.wordId} card={card} shown={shown} onAnswer={submit} onContinue={advance} autoBlocked={autoBlocked} />
         ) : card.type === "recall" ? (
           <RecallView key={card.wordId} card={card} shown={shown} onAnswer={submit} onContinue={advance} />
+        ) : card.type === "translation" ? (
+          <TranslationView
+            key={card.wordId}
+            card={card}
+            shown={shown}
+            judging={judging}
+            error={judgeError}
+            onAnswer={submit}
+            onContinue={advance}
+          />
         ) : card.type === "listening" ? (
           <ListeningView
             key={card.wordId}
@@ -493,6 +504,135 @@ function RecallView({ card, shown, onAnswer, onContinue }: ViewProps<Extract<Car
       {!shown ? (
         <Button variant="quiet" className={s.dontKnow} onClick={() => onAnswer({ dontKnow: true })}>
           I don't know this one
+        </Button>
+      ) : null}
+    </>
+  );
+}
+
+/** Marks each of the practised words where it sits in the French sentence. */
+function highlightAll(sentence: string, forms: readonly string[]) {
+  const fold = (t: string) => stripAccents(t.toLowerCase());
+  const folded = fold(sentence);
+  if (folded.length !== sentence.length) return sentence;
+  const spans = forms
+    .map((f) => ({ at: folded.indexOf(fold(f)), len: f.length }))
+    .filter((r) => r.at !== -1)
+    .sort((a, b) => a.at - b.at);
+  const out: ReactNode[] = [];
+  let cursor = 0;
+  for (const r of spans) {
+    if (r.at < cursor) continue;
+    out.push(sentence.slice(cursor, r.at), <mark key={r.at} className={s.mark}>{sentence.slice(r.at, r.at + r.len)}</mark>);
+    cursor = r.at + r.len;
+  }
+  out.push(sentence.slice(cursor));
+  return out;
+}
+
+const VERDICT = (grade: number) => (grade >= 3 ? "✓" : grade === 2 ? "≈" : "✗");
+
+/** Translation (M4): a sentence made from two or three of the learner's words, one way or the other. */
+function TranslationView({
+  card,
+  shown,
+  judging,
+  error,
+  onAnswer,
+  onContinue,
+}: ViewProps<Extract<Card, { type: "translation" }>> & { judging: boolean; error: string | null }) {
+  const [text, setText] = useState("");
+  const toFrench = card.direction === "en-fr";
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const answer = toFrench ? typeAccents(text) : text;
+    if (answer.trim() && !judging) onAnswer({ text: answer });
+  };
+  const t = shown?.result?.translation;
+  const next = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (shown) next.current?.focus();
+  }, [shown]);
+  return (
+    <>
+      <section className={s.card} aria-label="Translation card" aria-busy={judging || undefined}>
+        <div className={s.cardHead}>
+          <span className={s.monoSmall}>{toFrench ? "English → French" : "French → English"}</span>
+          <span className={s.monoSmall}>Translate · {card.words.length} of your words</span>
+        </div>
+        <p className={s.sentence} lang={toFrench ? "en" : "fr"}>
+          {toFrench ? card.prompt : highlightAll(card.prompt, card.words.map((w) => w.form))}
+        </p>
+        {toFrench ? (
+          <p className={s.gloss}>
+            Use{" "}
+            {card.words.map((w, i) => (
+              <span key={w.wordId}>
+                {i > 0 ? " · " : ""}
+                <strong lang="fr">{w.lemma}</strong>
+              </span>
+            ))}
+          </p>
+        ) : null}
+        <hr className={s.rule} />
+        <form className={s.recallForm} onSubmit={submit}>
+          <label htmlFor="translation" className="visually-hidden">
+            {toFrench ? "Your French" : "Your English"}
+          </label>
+          <textarea
+            id="translation"
+            className={s.translationInput}
+            lang={toFrench ? "fr" : "en"}
+            rows={2}
+            autoComplete="off"
+            autoCapitalize="sentences"
+            spellCheck={!toFrench}
+            placeholder={toFrench ? "In French" : "In English"}
+            maxLength={400}
+            value={text}
+            readOnly={!!shown || judging}
+            onChange={(e) => setText(e.target.value)}
+            onBlur={() => toFrench && setText((v) => typeAccents(v))}
+          />
+          {!shown ? (
+            <Button type="submit" variant="primary" block disabled={!text.trim() || judging}>
+              {judging ? "Checking…" : error ? "Try again" : "Check"}
+            </Button>
+          ) : null}
+          {error && !judging ? (
+            <p className={s.judgeError} role="alert">
+              {error}
+            </p>
+          ) : null}
+        </form>
+        {shown && t ? (
+          <div className={s.verdict} role="status">
+            <ul className={s.wordResults}>
+              {t.words.map((w) => (
+                <li key={w.lemma} className={w.grade >= 2 ? s.right : s.wrong}>
+                  <span aria-hidden="true">{VERDICT(w.grade)}</span> <span lang="fr">{w.lemma}</span>
+                  <span className="visually-hidden">{w.grade >= 3 ? " right" : w.grade === 2 ? " nearly" : " missed"}</span>
+                </li>
+              ))}
+            </ul>
+            {t.corrected && t.fixes.length > 0 ? (
+              <p className={s.note} lang="fr">
+                {t.corrected}
+              </p>
+            ) : null}
+            {t.explanation ? <p className={s.note}>{t.explanation}</p> : null}
+            <p className={s.gloss}>
+              A good translation: <span lang={toFrench ? "fr" : "en"}>{card.reference}</span>
+            </p>
+            <Button ref={next} variant="ink" block onClick={onContinue}>
+              Continue
+            </Button>
+          </div>
+        ) : null}
+      </section>
+      {!shown && !judging ? (
+        <Button variant="quiet" className={s.dontKnow} onClick={() => onAnswer({ dontKnow: true })}>
+          I can't translate this
         </Button>
       ) : null}
     </>
