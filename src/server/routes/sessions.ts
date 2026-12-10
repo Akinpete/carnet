@@ -1,7 +1,7 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
-import { reviews, SESSION_SLOTS, sessionsGenerated, SLOTS, userWords, users, words } from "../../db/schema.sqlite.ts";
+import { isScheduled, reviews, SESSION_SLOTS, sessionsGenerated, SLOTS, userWords, users, words } from "../../db/schema.sqlite.ts";
 import { constraintKey, gradeLocally, isLocal, isSpeaking, MAX_RUNG, type Card, type LocalAnswer } from "../../shared/cards.ts";
 import type { AnswerResult, SessionSlot, SessionView, TodayView } from "../../shared/types.ts";
 import type { Ctx } from "../ctx.ts";
@@ -29,6 +29,8 @@ import {
   selectSessionWords,
 } from "../services/sessions.ts";
 import { validate } from "../validate.ts";
+import { busyWords, skillCards } from "../services/skills.ts";
+import { isSkill, skillOf, type Skill } from "../../shared/skills.ts";
 
 type Slot = (typeof SESSION_SLOTS)[number];
 type SessionRow = typeof sessionsGenerated.$inferSelect;
@@ -56,7 +58,7 @@ async function todaysSessions(ctx: Ctx, userId: string, forDate: string) {
     .where(and(eq(sessionsGenerated.userId, userId), eq(sessionsGenerated.forDate, forDate)))
     .all();
   const real = rows
-    .filter((r): r is SessionRow & { slot: SessionSlot } => r.slot !== "practice" && r.slot !== "grammar")
+    .filter((r): r is SessionRow & { slot: SessionSlot } => isScheduled(r.slot))
     .sort((a, b) => SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot));
   return Promise.all(
     real.map(async (r) => {
@@ -111,7 +113,7 @@ async function answerTranslation(
     }
   }
 
-  const practice = session.slot === "practice" || session.slot === "grammar";
+  const practice = session.slot === "practice" || session.slot === "grammar" || card.practice === true;
   const today = await userToday(ctx, userId);
   const states = await ctx.db
     .select()
@@ -140,6 +142,8 @@ async function answerTranslation(
         rung: 3,
         grade: r.grade,
         errorKind: r.errorKind,
+        cardType: "translation",
+        skill: skillOf(card, null),
         answerText: given || null,
         latencyMs: body.latencyMs ?? null,
         diagnosis: given ? { explanation: judged.explanation, corrected: judged.corrected, mixedUpWith: null, meaning: null } : null,
@@ -175,6 +179,25 @@ async function answerTranslation(
       corrected: judged.corrected,
       fixes: judged.fixes,
     },
+  };
+}
+
+const NOTHING_FOR: Record<Skill, string> = {
+  reading: "Nothing to read yet. Add some words on Capture.",
+  listening: "Listening starts at rung 3. Keep reviewing and words will get there.",
+  writing: "Writing starts at rung 2. Keep reviewing and words will get there.",
+  speaking: "Speaking starts at rung 4. Keep reviewing and words will get there.",
+};
+
+async function viewOf(ctx: Ctx, session: SessionRow): Promise<SessionView> {
+  return {
+    id: session.id,
+    slot: session.slot,
+    ...(session.skill ? { skill: session.skill } : {}),
+    forDate: session.forDate,
+    cards: session.cards,
+    answered: await answeredIn(ctx, session.id, session.cards),
+    completed: session.completedAt !== null,
   };
 }
 
@@ -234,7 +257,7 @@ export const sessionRoutes = new Hono<AppEnv>()
   .post("/:slot/start", async (c) => {
     const { ctx, user } = c.var;
     const slot = c.req.param("slot");
-    if (!isSlot(slot)) throw new AppError(400, "invalid_slot", "There's no such session.");
+    if (!isSlot(slot) || slot === "skill") throw new AppError(400, "invalid_slot", "There's no such session.");
     const today = await userToday(ctx, user.id);
     let session: SessionRow | undefined;
 
@@ -301,15 +324,24 @@ export const sessionRoutes = new Hono<AppEnv>()
       }
     }
     if (!session) throw new AppError(500, "internal", "The session wasn't saved.");
-    const view: SessionView = {
-      id: session.id,
-      slot: session.slot,
-      forDate: session.forDate,
-      cards: session.cards,
-      answered: await answeredIn(ctx, session.id, session.cards),
-      completed: session.completedAt !== null,
-    };
-    return c.json({ session: view }, 200);
+    return c.json({ session: await viewOf(ctx, session) }, 200);
+  })
+  // A skill session (M7): fresh every time, every row kept.
+  .post("/skill/:skill/start", async (c) => {
+    const { ctx, user } = c.var;
+    const skill = c.req.param("skill");
+    if (!isSkill(skill)) throw new AppError(400, "invalid_skill", "There's no such skill.");
+    const today = await userToday(ctx, user.id);
+    const curriculum = await curriculumOf(ctx.db, user.id);
+    const busy = await busyWords(ctx.db, user.id, today, async (id) => new Set((await answeredIn(ctx, id)).map((a) => a.wordId)));
+    const cards = await skillCards(ctx, user.id, today, skill, unlockedTenses(curriculum.stage), busy);
+    if (cards.length === 0) {
+      throw new AppError(409, "nothing_for_skill", NOTHING_FOR[skill]);
+    }
+    const id = newId("ses");
+    await ctx.db.insert(sessionsGenerated).values({ id, userId: user.id, slot: "skill", skill, forDate: today, cards, startedAt: Date.now() });
+    const session = await ownedSession(ctx, user.id, id);
+    return c.json({ session: await viewOf(ctx, session) }, 200);
   })
   .post("/:id/answer", validate("json", answerBody), async (c) => {
     const { ctx, user } = c.var;
@@ -409,13 +441,14 @@ export const sessionRoutes = new Hono<AppEnv>()
     const dueOn = addDays(today, next.intervalDays);
     // Practice and grammar drills are graded and logged, but the word's schedule stays exactly where it was.
     // So does a grammar mistake anywhere: it's the grammar's problem, not the word's (BACKEND.md, Grading).
-    const practice = session.slot === "practice" || session.slot === "grammar";
+    const practice = session.slot === "practice" || session.slot === "grammar" || card.practice === true;
     const keepSchedule = practice || isGrammarError(judged?.errorKind);
     // A rung 5 answer at the learner's grammar stage moves its gate.
     const curriculum =
       card.type === "inflection" && !body.skipped
         ? creditWrite(ctx, await curriculumOf(ctx.db, user.id), { lemma: card.lemma, tense: card.tense, grade, errorKind: judged?.errorKind ?? null })
         : null;
+    const mode = isSpeaking(card) ? (body.skipped ? "skipped" : (body.mode ?? "typed")) : null;
     const answerText =
       "text" in answer ? answer.text : "choice" in answer && card.type === "recognition" ? (card.choices[answer.choice] ?? null) : null;
 
@@ -430,7 +463,9 @@ export const sessionRoutes = new Hono<AppEnv>()
         errorKind: judged?.errorKind ?? null,
         answerText,
         edited: body.mode === "spoken" && body.edited === true,
-        answerMode: isSpeaking(card) ? (body.skipped ? "skipped" : (body.mode ?? "typed")) : null,
+        answerMode: mode,
+        cardType: card.type,
+        skill: skillOf(card, mode),
         askedFor: card.type === "inflection" ? constraintKey(card.tense, card.person) : null,
         diagnosis:
           judged && !body.skipped && !body.dontKnow

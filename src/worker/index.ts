@@ -1,5 +1,6 @@
 // Cloudflare entry: builds Ctx from bindings. The only file that knows the
 // platform. Static assets are served before this runs; only /api/* reaches it.
+import { tatoebaClips } from "../server/services/tatoeba.ts";
 import { drizzle } from "drizzle-orm/d1";
 import * as schema from "../db/schema.sqlite.ts";
 import { createGatewayAi, createMistralTts, type Ai, type Tts } from "../server/ai.ts";
@@ -82,6 +83,7 @@ export function cloudflareCtx(env: Env, ec: ExecutionContext): Ctx {
     ai,
     journalAi: journalAiFrom(env, ai),
     tts: ttsFrom(env),
+    clips: tatoebaClips(),
     defer: (task) => ec.waitUntil(task().catch((err) => console.error("deferred task failed", err))),
     clientIp: (req) => req.headers.get("cf-connecting-ip"),
     config: { passwordCost: parseCost(env.PASSWORD_HASH_COST) },

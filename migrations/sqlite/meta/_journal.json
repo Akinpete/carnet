@@ -78,6 +78,20 @@
       "when": 1796808534911,
       "tag": "0010_m6_ask",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1796909194209,
+      "tag": "0011_m7_skills",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1796910380325,
+      "tag": "0012_m7_clips",
+      "breakpoints": true
     }
   ]
 }

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AnswerResult, SessionSlot } from "../../shared/types.ts";
 import { api, ApiError, unwrap } from "./api.ts";
+import type { Skill } from "../../shared/skills.ts";
 
 export const todayKey = ["session", "today"] as const;
 
@@ -13,17 +14,24 @@ export function useToday() {
   });
 }
 
-export type PlaySlot = SessionSlot | "practice" | "grammar";
+export type PlaySlot = SessionSlot | "practice" | "grammar" | "skill";
 
 export const isPlaySlot = (s: string | null): s is PlaySlot =>
-  s === "morning" || s === "midday" || s === "evening" || s === "practice" || s === "grammar";
+  s === "morning" || s === "midday" || s === "evening" || s === "practice" || s === "grammar" || s === "skill";
 
-/** Gets (or generates, once per slot per day) a session's cards. Practice is fresh every time. */
+/** Gets (or generates, once per slot per day) a session's cards. Practice and skill sessions are fresh every time. */
 export function useStartSession() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (slot: PlaySlot) => (await unwrap(api.sessions[":slot"].start.$post({ param: { slot } }))).session,
-    onSuccess: () => qc.invalidateQueries({ queryKey: todayKey }),
+    mutationFn: async ({ slot, skill }: { slot: PlaySlot; skill: Skill | null }) =>
+      (slot === "skill"
+        ? await unwrap(api.sessions.skill[":skill"].start.$post({ param: { skill: skill ?? "reading" } }))
+        : await unwrap(api.sessions[":slot"].start.$post({ param: { slot } }))
+      ).session,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: todayKey });
+      void qc.invalidateQueries({ queryKey: ["skills"] });
+    },
   });
 }
 

@@ -50,6 +50,26 @@ export interface Web {
   readArticle(url: string): Promise<ReadResult>;
 }
 
+/** A recording found for a word: the sentence, and the audio with its own licence. */
+export type FoundClip = {
+  sentenceId: string;
+  text: string;
+  audioId: string;
+  licence: string;
+  author: string;
+  attributionUrl: string | null;
+  downloadUrl: string;
+};
+
+/** Openly licensed recordings of real speakers (M7). Plain fetch: the same on both platforms. */
+export interface ClipSource {
+  readonly name: "tatoeba" | "common_voice";
+  /** Short sentences containing a form of `term`, with audio. */
+  search(term: string): Promise<FoundClip[]>;
+  /** The audio file itself. */
+  audio(url: string): Promise<{ bytes: ArrayBuffer; contentType: string }>;
+}
+
 /** Runs work after the response has been sent. */
 export type Defer = (task: () => Promise<unknown>) => void;
 
@@ -65,6 +85,8 @@ export type Ctx = {
   journalAi: Ai | null;
   /** `null` when no voice is configured: cards just have no audio. */
   tts: Tts | null;
+  /** Where listening clips come from (M7). */
+  clips: ClipSource;
   defer: Defer;
   /** The caller's IP as the platform reports it, for per-IP rate limits. */
   clientIp: (req: Request) => string | null;

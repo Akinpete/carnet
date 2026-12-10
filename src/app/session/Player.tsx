@@ -21,6 +21,7 @@ import { Pass } from "./Pass.tsx";
 import s from "./Player.module.css";
 import { ListenButton, SoundProvider, useSound } from "./sound.tsx";
 import { ProductionView, type SpokenAnswer } from "./Speaking.tsx";
+import { isSkill, SKILL_NAMES } from "../../shared/skills.ts";
 
 const PASS_ADVANCE_MS = 600;
 
@@ -74,6 +75,8 @@ function Session() {
   const slot = isPlaySlot(requested) ? requested : "morning";
   const practice = slot === "practice";
   const drill = slot === "grammar";
+  const requestedSkill = params.get("skill");
+  const skill = slot === "skill" && isSkill(requestedSkill) ? requestedSkill : null;
   const toast = useToast();
   const start = useStartSession();
   const answer = useAnswer();
@@ -108,7 +111,7 @@ function Session() {
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    start.mutate(slot, {
+    start.mutate({ slot, skill }, {
       onSuccess: (s) => {
         setSession(s);
         const done = new Set(s.answered.map((a) => a.wordId));
@@ -119,7 +122,7 @@ function Session() {
         shownAt.current = Date.now();
       },
     });
-  }, [start, finish, slot]);
+  }, [start, finish, slot, skill]);
 
   useEffect(() => () => {
     if (advanceTimer.current) clearTimeout(advanceTimer.current);
@@ -267,7 +270,7 @@ function Session() {
     return (
       <div className={s.player}>
         <div className={s.centre}>
-          <p className={s.mono}>{drill ? "Drill done" : practice ? "Practice done" : "Session done"}</p>
+          <p className={s.mono}>{drill ? "Drill done" : practice ? "Practice done" : skill ? `${SKILL_NAMES[skill]} done` : "Session done"}</p>
           <h1 className={s.doneTitle}>
             {finished.correct} of {finished.total} right.
           </h1>
@@ -276,9 +279,11 @@ function Session() {
               ? "Right sentences count toward the stage's gate; grammar slips count against it. Your words' schedule didn't move."
               : practice
                 ? "Practice doesn't change when words come back. Your sessions still decide that."
-                : "Words you add later today can go into another session. The rest come back when they're due."}
+                : skill
+                  ? "Words that were due moved on as in any session. The others were practice: their schedule didn't move."
+                  : "Words you add later today can go into another session. The rest come back when they're due."}
           </p>
-          <Button variant="ink" block onClick={() => navigate(drill ? "/grammar" : "/review")}>
+          <Button variant="ink" block onClick={() => navigate(drill ? "/grammar" : skill ? "/review?view=skills" : "/review")}>
             {drill ? "Back to Grammar" : "Back to Review"}
           </Button>
         </div>
@@ -288,7 +293,7 @@ function Session() {
 
   if (!session || !card) return <div className={s.player} aria-busy="true" />;
 
-  const progress = `${drill ? "Grammar" : practice ? "Practice" : "Today"} · ${index + 1} of ${session.cards.length}`;
+  const progress = `${drill ? "Grammar" : practice ? "Practice" : skill ? SKILL_NAMES[skill] : "Today"} · ${index + 1} of ${session.cards.length}`;
 
   if (asking) {
     return (
@@ -407,6 +412,7 @@ function Session() {
               error={judgeError}
               onSend={(spoken) => submitJudged(spoken)}
               onSkip={() => submitJudged({ skipped: true })}
+              typeFirst={skill === "writing"}
             />
           )
         ) : (
@@ -424,7 +430,11 @@ function Session() {
 
       <Sheet open={confirmClose} onClose={() => setConfirmClose(false)} title="Leave the session?">
         <p className={s.doneLine}>
-          {practice || drill ? "Drills and practice don't change your schedule, so nothing is lost." : "Your answers so far are saved. You can finish it later today."}
+          {practice || drill
+            ? "Drills and practice don't change your schedule, so nothing is lost."
+            : skill
+              ? "Your answers so far are saved. The rest of this round is dropped."
+              : "Your answers so far are saved. You can finish it later today."}
         </p>
         <Button variant="ink" block onClick={() => navigate("/review")}>
           Leave

@@ -1,6 +1,8 @@
 // The SQLite / D1 target. Table shapes follow BACKEND.md. `curriculum_state`
 // arrives with M5.
+import { sql } from "drizzle-orm";
 import { index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { SKILLS } from "../shared/skills.ts";
 import type { Card } from "../shared/cards.ts";
 import type { AskBlock, AskContext } from "../shared/ask.ts";
 import type { JournalCorrection } from "../shared/types.ts";
@@ -108,6 +110,8 @@ export const userWords = sqliteTable(
   (t) => [primaryKey({ columns: [t.userId, t.wordId] }), index("uw_due").on(t.userId, t.dueOn, t.isLeech)],
 );
 
+export const CARD_TYPES = ["recognition", "recall", "fill", "listening", "comprehension", "production", "inflection", "contrast", "translation"] as const;
+
 // Append-only. Never updated, never deleted (except by account deletion).
 export const reviews = sqliteTable(
   "reviews",
@@ -131,6 +135,10 @@ export const reviews = sqliteTable(
       "diagnosis",
     ),
     latencyMs: integer("latency_ms"),
+    /** The card answered (M7). Null before M7: the read-out finds it from the session's cards instead. */
+    cardType: text("card_type", { enum: CARD_TYPES }),
+    /** The skill the answer counts for (M7), from the whole card and the answer mode; null for none. */
+    skill: text("skill", { enum: SKILLS }),
     createdAt: timestampMs("created_at").notNull(),
   },
   (t) => [
@@ -140,8 +148,14 @@ export const reviews = sqliteTable(
 );
 
 export const SLOTS = ["morning", "midday", "evening"] as const;
-/** The three daily sessions, plus practice and grammar drills: cards that never touch the schedule. */
-export const SESSION_SLOTS = [...SLOTS, "practice", "grammar"] as const;
+/**
+ * The three daily sessions, plus practice and grammar drills (cards that never
+ * touch the schedule) and skill sessions (M7: due words count, the rest are practice).
+ */
+export const SESSION_SLOTS = [...SLOTS, "practice", "grammar", "skill"] as const;
+
+/** The three daily sessions; everything else (practice, grammar, skill) is on demand. */
+export const isScheduled = (slot: string): slot is (typeof SLOTS)[number] => (SLOTS as readonly string[]).includes(slot);
 
 export const sessionsGenerated = sqliteTable(
   "sessions_generated",
@@ -151,10 +165,13 @@ export const sessionsGenerated = sqliteTable(
     slot: text("slot", { enum: SESSION_SLOTS }).notNull(),
     forDate: text("for_date").notNull(), // YYYY-MM-DD
     cards: json<Card[]>("cards").notNull(),
+    /** Skill sessions (M7): which skill. */
+    skill: text("skill", { enum: SKILLS }),
     startedAt: timestampMs("started_at"),
     completedAt: timestampMs("completed_at"),
   },
-  (t) => [uniqueIndex("sess_slot").on(t.userId, t.forDate, t.slot)],
+  // One row per scheduled slot a day. Skill sessions keep every row (Ask rebuilds a card's context from it).
+  (t) => [uniqueIndex("sess_slot").on(t.userId, t.forDate, t.slot).where(sql`slot in ('morning', 'midday', 'evening')`)],
 );
 
 export const JOURNAL_MODES = ["attempt", "hint", "reveal"] as const;
@@ -242,4 +259,31 @@ export const askMessages = sqliteTable(
     createdAt: timestampMs("created_at").notNull(),
   },
   (t) => [index("askm_chat").on(t.chatId, t.createdAt), index("askm_user").on(t.userId, t.createdAt)],
+);
+
+// Listening clips (M7): openly licensed recordings of real speakers, found for
+// a word and shared by everyone, like `words`. The audio is fetched once, on
+// first play, and kept (`audio_key`); never fetched again.
+export const CLIP_SOURCES = ["tatoeba", "common_voice"] as const;
+
+export const clips = sqliteTable(
+  "clips",
+  {
+    id: text("id").primaryKey(),
+    wordId: text("word_id").notNull(),
+    source: text("source", { enum: CLIP_SOURCES }).notNull(),
+    sentenceId: text("sentence_id").notNull(),
+    text: text("text").notNull(),
+    /** The word as it is said in the sentence ("retrouvé" for retrouver): what the dictation is marked on. */
+    form: text("form").notNull(),
+    audioId: text("audio_id").notNull(),
+    /** The recording's own licence, as the source states it ("CC BY 2.0 FR"). */
+    licence: text("licence").notNull(),
+    author: text("author").notNull(),
+    attributionUrl: text("attribution_url"),
+    downloadUrl: text("download_url").notNull(),
+    audioKey: text("audio_key"),
+    createdAt: timestampMs("created_at").notNull(),
+  },
+  (t) => [uniqueIndex("clips_word_audio").on(t.wordId, t.audioId), index("clips_word").on(t.wordId)],
 );

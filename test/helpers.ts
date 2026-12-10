@@ -2,11 +2,16 @@
 // a fake, while keeping the real local D1 and KV from cloudflare.config.ts.
 import { createExecutionContext, env, waitOnExecutionContext } from "cloudflare:test";
 import { AiError, type Ai, type ChatRequest, type StreamRequest, type Tts } from "../src/server/ai.ts";
-import type { Web } from "../src/server/ctx.ts";
+import type { ClipSource, Web } from "../src/server/ctx.ts";
 import { app } from "../src/server/app.ts";
 import { cloudflareCtx } from "../src/worker/index.ts";
 
 let ipCounter = 0;
+
+/** Listening clips in tests: never the real Tatoeba. Swap `current` for a fake that finds some. */
+export const testClips: { current: ClipSource } = {
+  current: { name: "tatoeba", search: async () => [], audio: async () => ({ bytes: new ArrayBuffer(0), contentType: "audio/mpeg" }) },
+};
 
 type Init = { method?: string; body?: unknown; form?: FormData; headers?: Record<string, string> };
 
@@ -20,7 +25,7 @@ export async function request(path: string, init: Init = {}, ai: Ai | null = nul
   const ec = createExecutionContext();
   const real = cloudflareCtx(env, ec);
   // Never the real voice or model in tests: both would read the keys in .dev.vars.
-  const ctx = { ...real, ai, journalAi: ai, tts, web: web ?? real.web };
+  const ctx = { ...real, ai, journalAi: ai, tts, web: web ?? real.web, clips: testClips.current };
   const res = await app.fetch(
     new Request(`https://carnet.test/api${path}`, {
       method: init.method ?? (init.body === undefined && !init.form ? "GET" : "POST"),

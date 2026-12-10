@@ -19,14 +19,16 @@ type Props = {
   error: string | null;
   onSend: (answer: SpokenAnswer) => void;
   onSkip: () => void;
+  /** A writing session: the field first, the mic still there. */
+  typeFirst?: boolean;
 };
 
 /** A press shorter than this is a tap: recording keeps going until the next tap. */
 const TAP_MS = 350;
 
-export function ProductionView({ card, judging, error, onSend, onSkip }: Props) {
+export function ProductionView({ card, judging, error, onSend, onSkip, typeFirst = false }: Props) {
   const speech = useSpeech();
-  const [typing, setTyping] = useState(speech.path === "none");
+  const [typing, setTyping] = useState(typeFirst || speech.path === "none");
   const [draft, setDraft] = useState("");
   const pressedAt = useRef(0);
   const toggled = useRef(false);

@@ -1,4 +1,5 @@
 // Platform-agnostic. Routes are chained so `hc<Api>` infers the client types.
+import { skillRoutes } from "./routes/skills.ts";
 import { Hono } from "hono";
 import { requestId } from "hono/request-id";
 import { secureHeaders } from "hono/secure-headers";
@@ -26,7 +27,8 @@ const api = new Hono<AppEnv>()
   .route("/journal", journalRoutes)
   .route("/curriculum", curriculumRoutes)
   .route("/ask", askStream)
-  .route("/ask", askRoutes);
+  .route("/ask", askRoutes)
+  .route("/skills", skillRoutes);
 
 export const app = new Hono<AppEnv>()
   .use(requestId())

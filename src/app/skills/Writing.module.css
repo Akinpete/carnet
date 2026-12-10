@@ -1,0 +1,261 @@
+/* Writing (M7), after Writing.dc.html and WritingTasks.dc.html. */
+.main {
+  flex: 1 1 auto;
+  padding: 24px var(--gutter) 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.title {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 30px;
+  line-height: 1.15;
+}
+
+.lead,
+.note,
+.use {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ink-muted);
+}
+
+.note {
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+
+.use em {
+  font-family: var(--font-display);
+  font-size: 17px;
+  padding-right: 0.12em;
+}
+
+.band,
+.bandLocked {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.formats {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.format {
+  width: 100%;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 13px 16px;
+  min-height: var(--touch);
+  background: var(--paper-raised);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-card);
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.format:disabled {
+  cursor: default;
+  background: transparent;
+  color: var(--ink-faint);
+}
+
+.format:not(:disabled):hover {
+  border-color: var(--line);
+}
+
+.formatHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.formatName {
+  font-family: var(--font-display);
+  font-size: 21px;
+}
+
+.formatLine {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink-label);
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tag,
+.tagLocked {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  padding: 4px 10px;
+  color: var(--ink-label);
+}
+
+/* A tense the stage hasn't reached: shown, dashed, and said in words. */
+.tagLocked {
+  border-style: dashed;
+  color: var(--ink-faint);
+}
+
+.change {
+  min-height: var(--touch);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.prompt {
+  font-family: var(--font-display);
+  font-size: 23px;
+  line-height: 1.35;
+}
+
+.fieldLabel {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-label);
+}
+
+.field {
+  --rule: 34px;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: calc(var(--rule) * 6);
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--paper-journal);
+  font-family: var(--font-display);
+  font-size: 19px;
+  line-height: var(--rule);
+  color: var(--ink);
+  resize: vertical;
+  background-image: linear-gradient(to bottom, transparent calc(var(--rule) - 1px), var(--rule-color) calc(var(--rule) - 1px));
+  background-size: 100% var(--rule);
+  background-position: 0 8px;
+  background-attachment: local;
+}
+
+.field:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.counter,
+.counterDone {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--amber);
+}
+
+.counterDone {
+  color: var(--good);
+}
+
+.fix {
+  background: var(--warm);
+  border: 1px solid var(--warm-line);
+  border-radius: var(--radius-card);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fixLine {
+  font-family: var(--font-display);
+  font-size: 20px;
+}
+
+.wrong {
+  color: var(--strike);
+}
+
+.right {
+  color: var(--ink);
+}
+
+.fixWhy {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+
+.criteria {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.criteria li {
+  display: flex;
+  gap: 10px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.met {
+  color: var(--good);
+}
+
+.met > span:last-child {
+  color: var(--ink-2);
+}
+
+.unmet {
+  color: var(--amber);
+}
+
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.actions {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  gap: 10px;
+  padding: 12px var(--gutter) calc(env(safe-area-inset-bottom) + 16px);
+  background: var(--paper);
+  border-top: 1px solid var(--line-soft);
+}
+
+.error {
+  font-size: 13px;
+  color: var(--amber);
+}

@@ -2,7 +2,7 @@
 // (rungs 1–3); the model-generated, balanced session arrives with M3. Rung 3
 // shows the sentence the learner met the word in, or, failing that, a short
 // example generated once and kept on the shared word.
-import { and, asc, count, desc, eq, gt, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { z } from "zod";
 import { dumpCandidates, reviews, userWords, words } from "../../db/schema.sqlite.ts";
@@ -79,16 +79,30 @@ export const MAX_PRACTICE = 10;
  * would make that review easy and its grade worthless). A little shuffle
  * among the weakest keeps rounds from repeating.
  */
-export async function selectPracticeWords(db: Db, userId: string, today: string, random: () => number = Math.random) {
+export async function selectPracticeWords(
+  db: Db,
+  userId: string,
+  today: string,
+  random: () => number = Math.random,
+  /** Skill sessions: only words at these rungs, and how many. */
+  only: { minRung: number; maxRung: number; limit: number } | null = null,
+) {
+  const limit = only?.limit ?? MAX_PRACTICE;
   const rows = await db
     .select(columns)
     .from(userWords)
     .innerJoin(words, eq(words.id, userWords.wordId))
     .leftJoin(dumpCandidates, and(eq(dumpCandidates.dumpId, userWords.sourceDumpId), eq(dumpCandidates.wordId, userWords.wordId)))
-    .where(and(eq(userWords.userId, userId), gt(userWords.dueOn, today)))
+    .where(
+      and(
+        eq(userWords.userId, userId),
+        gt(userWords.dueOn, today),
+        ...(only ? [gte(userWords.rung, only.minRung), lte(userWords.rung, only.maxRung)] : []),
+      ),
+    )
     .orderBy(desc(userWords.isLeech), desc(userWords.lapses), asc(userWords.ease), asc(userWords.dueOn))
-    .limit(MAX_PRACTICE * 2);
-  return shuffle(rows, random).slice(0, MAX_PRACTICE);
+    .limit(limit * 2);
+  return shuffle(rows, random).slice(0, limit);
 }
 
 export async function countPracticeWords(db: Db, userId: string, today: string): Promise<number> {
@@ -134,10 +148,10 @@ const EXAMPLE_BATCH = 3;
 export type RungThreeTurn = "fill" | "listening" | "comprehension";
 export const rungThreeTurn = (reps: number): RungThreeTurn => (["fill", "listening", "comprehension"] as const)[reps % 3]!;
 
-export async function ensureExamples(ctx: Ctx, selected: SelectedWord[]): Promise<SelectedWord[]> {
+export async function ensureExamples(ctx: Ctx, selected: SelectedWord[], turn?: RungThreeTurn): Promise<SelectedWord[]> {
   // Listening always uses the shared example, never the learner's own sentence (it goes to the voice service).
   const needs = selected.filter(
-    (w) => !w.example && Math.min(w.rung, MAX_RUNG) === 3 && (!w.sentence || rungThreeTurn(w.reps) === "listening"),
+    (w) => !w.example && Math.min(w.rung, MAX_RUNG) === 3 && (!w.sentence || (turn ?? rungThreeTurn(w.reps)) === "listening"),
   );
   if (needs.length === 0 || !ctx.ai) return selected;
   const ai = ctx.ai;
@@ -345,6 +359,8 @@ export function buildCards(
   random: () => number = Math.random,
   constraints: ReadonlyMap<string, Constraint> = new Map(),
   contrasts: ReadonlyMap<string, Contrast> = new Map(),
+  /** Skill sessions: the rung 3 card to ask, instead of the rotation. */
+  forceTurn?: RungThreeTurn,
 ): Card[] {
   const otherMeanings = (wordId: string) =>
     selected.filter((w) => w.wordId !== wordId).map((w) => w.translation);
@@ -366,7 +382,7 @@ export function buildCards(
       return { ...base, rung: 4, type: "production", prompt: w.lemma, lemma: w.lemma, translation: w.translation };
     }
     // Rung 3 rotates by review count: the gap, listening, the meaning (rungThreeTurn).
-    const turn = rungThreeTurn(w.reps);
+    const turn = forceTurn ?? rungThreeTurn(w.reps);
     const gap = rung === 3 && turn === "fill" && sentence?.form ? splitAtForm(sentence.fr, sentence.form) : null;
     if (gap && sentence) {
       return {

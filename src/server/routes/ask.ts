@@ -24,6 +24,7 @@ import {
   history,
   inPool,
   learnerSection,
+  poolSent,
   messageOf,
   parseReply,
   startersFor,
@@ -116,6 +117,7 @@ export const askRoutes = new Hono<AppEnv>()
       starters: last ? last.chips : startersFor(row.context),
       added,
       inPool: have,
+      poolSent: await poolSent(ctx.db, user.id, row.context),
     };
     return c.json(body, 200);
   })

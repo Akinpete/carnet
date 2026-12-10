@@ -205,4 +205,27 @@ ${MARKER}
     expect(visibleSoFar("Bonjour @@@\n{")).toBe("Bonjour ");
     expect(visibleSoFar("Bonjour")).toBe("Bonjour");
   });
+
+  it("sends a stated set of pool words, never the card's own, and lists every one", async () => {
+    let seen = "";
+    const me = await newLearner(
+      model((req) => {
+        seen = req.system;
+        return REPLY;
+      }),
+    );
+    const { session, card } = await answeredCard(me);
+    await me.call("/dumps", { body: { text: "retrouver" } });
+    const { id } = await json<{ id: string }>(await me.call("/ask/chats", { body: { sessionId: session.id, wordId: card.wordId } }));
+    const chat = await json<AskChat>(await me.call(`/ask/chats/${id}`));
+    expect(chat.poolSent.map((w) => w.lemma)).toEqual(["retrouver"]);
+    await send(me, id, "Why?");
+    const learner = JSON.parse(seen.slice(seen.lastIndexOf("<learner>") + 9, seen.lastIndexOf("</learner>"))) as { pool: string[] };
+    expect(learner.pool).toEqual(chat.poolSent.map((w) => `${w.lemma} (${w.translation})`));
+
+    const free = await json<{ id: string }>(await me.call("/ask/chats", { body: {} }));
+    const freeChat = await json<AskChat>(await me.call(`/ask/chats/${free.id}`));
+    // Free: the most reviewed first, so the card's word (answered once) leads.
+    expect(freeChat.poolSent.map((w) => w.lemma)).toEqual(["la grève", "retrouver"]);
+  });
 });

@@ -81,7 +81,9 @@ export type TodayView = {
 
 export type SessionView = {
   id: string;
-  slot: SessionSlot | "practice" | "grammar";
+  slot: SessionSlot | "practice" | "grammar" | "skill";
+  /** Skill sessions (M7). */
+  skill?: import("./skills.ts").Skill;
   forDate: string;
   cards: Card[];
   /** Cards already answered, so a reopened session resumes where it stopped. */
@@ -237,3 +239,101 @@ export type DrillCard =
 export type DrillStatus = { kind: DrillKind; available: boolean; note: string };
 
 export type TransformCheck = { verdict: "right" | "close" | "wrong"; suggestion: string; explanation: string | null };
+
+/** GET /skills (M7): one line per skill, weakest first. */
+export type SkillLine = {
+  skill: import("./skills.ts").Skill;
+  /** Words passed, of the words this skill can test. */
+  passed: number;
+  of: number;
+  /** What "of" counts, in words: "rung 4 and up, spoken". */
+  denominator: string;
+  /** One reason, drawn from the same answers. */
+  reason: string;
+  /** Up to three words holding it back, and how many more. */
+  holding: string[];
+  holdingMore: number;
+  /** Patterns in the last ten answers: "Slow, not wrong · 4 of 10". */
+  patterns: { label: string; count: number; of: number }[];
+  /** The latest three answers with text, newest first. */
+  lastThree: { text: string; verdict: string }[];
+  /** Cards a session of this skill could hold now, and about how long it takes. */
+  cards: number;
+  minutes: number;
+};
+
+export type SkillsView = {
+  /** Answers the read-out is counted from. */
+  answers: number;
+  skills: SkillLine[];
+};
+
+/** A reading passage (M7), written from the learner's pool. */
+export type Passage = {
+  title: string;
+  text: string;
+  /** Words to mark in the text: the learner's own (tap for the meaning) and the new ones. */
+  marks: { form: string; lemma: string; en: string; kind: "yours" | "new"; wordId: string | null; due: boolean }[];
+  /** How many of the learner's words are in it, and how many of those were due today. */
+  yours: number;
+  dueHere: number;
+  /** One question per named word. `counts`: a due rung 3 word, so the answer moves its schedule. */
+  questions: { wordId: string; lemma: string; question: string; choices: string[]; counts: boolean }[];
+};
+
+/** POST /skills/reading */
+export type PassageView = Passage & { sessionId: string };
+
+/** POST /skills/reading/:id/answer */
+export type PassageAnswer = { correct: boolean; answerIndex: number; practice: boolean; next: { rung: number; intervalDays: number; dueOn: string } };
+
+/** POST /skills/writing/task (M7): a prompt for one kind of text, from the learner's words. */
+export type WritingTask = {
+  id: string;
+  formatId: string;
+  prompt: string;
+  addressee: string;
+  /** Tenses it may ask for (capped at the grammar stage), and the format's others, shown greyed. */
+  tenses: import("./cards.ts").Tense[];
+  lockedTenses: import("./cards.ts").Tense[];
+  /** Pool words worth using. */
+  use: string[];
+};
+
+/** POST /skills/writing/:id/check */
+export type WritingCheck = {
+  words: number;
+  criteria: { id: string; label: string; met: boolean; note: string | null }[];
+  /** The one mistake most worth fixing, or null. */
+  fix: { wrong: string; right: string; explanation: string } | null;
+};
+
+/** POST /skills/listening (M7): recordings of real speakers, one per word. The sentence stays on the server until answered. */
+export type ListeningView = {
+  sessionId: string;
+  clips: {
+    wordId: string;
+    clipId: string;
+    /** The word it was picked for, shown before listening ("Picked because it contains…"). */
+    lemma: string;
+    /** Why: read on sight but never passed by ear, or (when there are none) just one of your words. */
+    reason: "never_heard" | "yours";
+    words: number;
+    source: "tatoeba" | "common_voice";
+    licence: string;
+    author: string;
+    attributionUrl: string | null;
+  }[];
+};
+
+/** POST /skills/listening/:id/answer */
+export type ListeningAnswer = {
+  sentence: string;
+  form: string;
+  words: { word: string; heard: boolean }[];
+  heard: boolean;
+  accent: boolean;
+  revealed: boolean;
+  practice: boolean;
+  next: { rung: number; intervalDays: number; dueOn: string };
+};

@@ -6,7 +6,7 @@
 // from a fixed set, validated here and drawn as plain text; nothing it writes
 // is ever run. Every action (adding a word, grading a quiz answer) happens
 // only when the learner taps, and the server checks it again then.
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, count, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { askChats, askMessages, reviews, sessionsGenerated, userWords, words } from "../../db/schema.sqlite.ts";
 import type { AskBlock, AskContext, AskMessage, AskQuizCheck } from "../../shared/ask.ts";
@@ -200,17 +200,31 @@ export async function contextForCard(ctx: Ctx, userId: string, sessionId: string
   };
 }
 
-/** The learner's most recent pool words, for "more in your pool that do this". */
-async function poolSample(db: Db, userId: string): Promise<string[]> {
+export const CARD_POOL = 12;
+export const FREE_POOL = 20;
+
+/**
+ * The pool words a chat sends to the model, and the chat lists them all (M7).
+ * From a card: words like it (same part of speech) first, then the most worked
+ * on, never the card's own word. Free: the words reviewed most.
+ */
+export async function poolSent(db: Db, userId: string, context: AskContext | null): Promise<{ lemma: string; translation: string }[]> {
   const rows = await db
-    .select({ lemma: words.lemma, translation: words.translation })
+    .select({ wordId: userWords.wordId, lemma: words.lemma, translation: words.translation, pos: words.pos, createdAt: userWords.createdAt, reviews: count(reviews.id) })
     .from(userWords)
     .innerJoin(words, eq(words.id, userWords.wordId))
+    .leftJoin(reviews, and(eq(reviews.userId, userWords.userId), eq(reviews.wordId, userWords.wordId)))
     .where(eq(userWords.userId, userId))
-    .orderBy(desc(userWords.createdAt))
-    .limit(60)
+    .groupBy(userWords.wordId, words.lemma, words.translation, words.pos, userWords.createdAt)
     .all();
-  return rows.map((r) => `${r.lemma} (${r.translation})`);
+  const worked = (a: (typeof rows)[number], b: (typeof rows)[number]) => b.reviews - a.reviews || +b.createdAt - +a.createdAt || a.lemma.localeCompare(b.lemma);
+  const picked = context
+    ? rows
+        .filter((r) => r.wordId !== context.wordId)
+        .sort((a, b) => Number(b.pos === context.pos) - Number(a.pos === context.pos) || worked(a, b))
+        .slice(0, CARD_POOL)
+    : rows.sort(worked).slice(0, FREE_POOL);
+  return picked.map((r) => ({ lemma: r.lemma, translation: r.translation }));
 }
 
 export async function learnerSection(ctx: Ctx, userId: string, context: AskContext | null): Promise<string> {
@@ -231,7 +245,7 @@ export async function learnerSection(ctx: Ctx, userId: string, context: AskConte
         }
       : null,
     grammarStage: `Stage ${s.id}: ${s.title}`,
-    pool: await poolSample(ctx.db, userId),
+    pool: (await poolSent(ctx.db, userId, context)).map((w) => `${w.lemma} (${w.translation})`),
   };
   return `<learner>\n${JSON.stringify(data).replaceAll("</learner>", "")}\n</learner>`;
 }

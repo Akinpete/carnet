@@ -8,6 +8,8 @@ type CardBase = {
   gender: "m" | "f" | null;
   /** The trap worth knowing, shown only after answering. Absent on cards stored before it existed. */
   usageNote?: string | null;
+  /** Skill sessions (M7): a word that wasn't due, so its answer is graded but never moves the schedule. */
+  practice?: true;
 };
 
 /** Rung 1: here is the French — what does it mean? */
@@ -52,6 +54,8 @@ export type ListeningCard = CardBase & {
   prompt: string;
   form: string | null;
   lemma: string;
+  /** M7 listening practice: a recording of a real speaker instead of the generated voice. */
+  clipId?: string;
 };
 
 /** Rung 3: here is the word in a sentence you met it in — what does it mean here? */

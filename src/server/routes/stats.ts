@@ -3,7 +3,7 @@
 // were answered by time of day, and the latest diagnoses to spot-check.
 import { and, desc, eq, gt, gte, isNotNull, lt } from "drizzle-orm";
 import { Hono } from "hono";
-import { askChats, journalEntries, reviews, sessionsGenerated, userWords, users, words } from "../../db/schema.sqlite.ts";
+import { askChats, isScheduled, journalEntries, reviews, sessionsGenerated, userWords, users, words } from "../../db/schema.sqlite.ts";
 import { isSpeaking } from "../../shared/cards.ts";
 import type { AskStats, JournalStats, SpeakingStats } from "../../shared/types.ts";
 import type { Db } from "../ctx.ts";
@@ -32,7 +32,7 @@ const TWO_WEEKS_MS = 14 * 24 * 60 * 60 * 1000;
 async function seenInSessions(db: Db, userId: string): Promise<Set<string>> {
   const real = new Set(
     (await db.select({ id: sessionsGenerated.id, slot: sessionsGenerated.slot }).from(sessionsGenerated).where(eq(sessionsGenerated.userId, userId)).all())
-      .filter((x) => x.slot !== "practice" && x.slot !== "grammar")
+      .filter((x) => isScheduled(x.slot))
       .map((x) => x.id),
   );
   const reviewed = await db.select({ wordId: reviews.wordId, sessionId: reviews.sessionId }).from(reviews).where(eq(reviews.userId, userId)).all();
@@ -94,7 +94,7 @@ export const statsRoutes = new Hono<AppEnv>().use(requireAuth)
           .where(eq(sessionsGenerated.userId, user.id))
           .all()
       )
-        .filter((x) => x.slot !== "practice" && x.slot !== "grammar")
+        .filter((x) => isScheduled(x.slot))
         .map((x) => x.id),
     );
     const reviewed = await ctx.db
@@ -149,7 +149,7 @@ export const statsRoutes = new Hono<AppEnv>().use(requireAuth)
   sessions.sort((a, b) => (a.forDate === b.forDate ? order.indexOf(a.slot) - order.indexOf(b.slot) : a.forDate < b.forDate ? 1 : -1));
   let streak = 0;
   for (const s of sessions) {
-    if (s.slot === "practice" || s.slot === "grammar") continue;
+    if (!isScheduled(s.slot)) continue;
     const speakingIds = s.cards.filter(isSpeaking).map((k) => k.wordId);
     if (speakingIds.length === 0) continue;
     const answers = spoken.filter((r) => r.sessionId === s.id && speakingIds.includes(r.wordId));

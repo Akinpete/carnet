@@ -1,0 +1,281 @@
+/* Skills (M7), after Skills.dc.html and SkillsDesktop.dc.html. */
+.layout {
+  display: grid;
+  gap: 24px;
+}
+
+@media (min-width: 900px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 340px);
+    align-items: start;
+  }
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  line-height: 1.5;
+  color: var(--ink-faint);
+  font-weight: 400;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.row {
+  width: 100%;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--paper-raised);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-card);
+  padding: 13px 16px;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  min-height: var(--touch);
+}
+
+.row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.selected {
+  border-color: var(--line);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.rowHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.rowName {
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.count {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+}
+
+.denominator {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.bar {
+  height: 4px;
+  background: var(--line-soft);
+  border-radius: 1px;
+  display: flex;
+}
+
+.bar > span {
+  background: var(--accent);
+  border-radius: 1px;
+}
+
+.reason {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink-label);
+}
+
+/* The weakest: amber, and said in words too (colour is never the only signal). */
+.weak {
+  border-color: var(--warm-line);
+  border-left: 3px solid var(--amber);
+}
+
+.weak .count,
+.weak .reason {
+  color: var(--amber);
+}
+
+.weak .bar > span {
+  background: var(--amber);
+}
+
+.strong .count {
+  color: var(--good);
+}
+
+.strong .bar > span {
+  background: var(--good);
+}
+
+.note {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-faint);
+}
+
+.actions {
+  display: flex;
+  gap: 10px;
+  align-items: stretch;
+}
+
+.pick {
+  flex: 0 0 auto;
+}
+
+.pickList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* The detail sits beside the list on wide screens only. */
+.detail {
+  display: none;
+}
+
+@media (min-width: 900px) {
+  .detail {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    background: var(--paper-raised);
+    border: 1px solid var(--line-soft);
+    border-radius: var(--radius-card);
+    padding: 20px;
+    position: sticky;
+    top: 24px;
+  }
+
+  .actions {
+    display: none;
+  }
+}
+
+.detailName {
+  font-family: var(--font-display);
+  font-size: 28px;
+  line-height: 1.1;
+}
+
+.detailReason {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+
+.chips {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chip,
+.chipMore {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  padding: 4px 12px;
+  font-family: var(--font-display);
+  font-size: 17px;
+}
+
+.chipMore {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-label);
+  display: inline-flex;
+  align-items: center;
+}
+
+.patterns {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-top: 1px solid var(--line-faint);
+  padding-top: 10px;
+}
+
+.patterns > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.patterns dd {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: var(--ink-label);
+}
+
+.answers {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.answers li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--ink-2);
+}
+
+.verdict,
+.verdictGood {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  color: var(--amber);
+}
+
+.verdictGood {
+  color: var(--good);
+}
+
+.empty {
+  padding: 24px 0;
+  color: var(--ink-muted);
+}
+
+.emptyTitle {
+  font-family: var(--font-display);
+  font-size: 22px;
+  color: var(--ink);
+}

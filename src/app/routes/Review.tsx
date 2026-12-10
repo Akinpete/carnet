@@ -1,9 +1,12 @@
 import { AskLink } from "../components/AskLink.tsx";
-import { useNavigate } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
+import { lazy, Suspense } from "react";
 import type { TodayView } from "../../shared/types.ts";
 import { Button } from "../components/Button.tsx";
 import { useToday } from "../lib/review.ts";
 import s from "./screens.module.css";
+
+const Skills = lazy(() => import("../skills/Skills.tsx").then((m) => ({ default: m.Skills })));
 
 const cards = (n: number) => `${n} ${n === 1 ? "card" : "cards"}`;
 const minutes = (n: number) => {
@@ -18,15 +21,33 @@ const minutes = (n: number) => {
 export default function Review() {
   const today = useToday();
   const t = today.data;
+  const [params, setParams] = useSearchParams();
+  // Today by default; Skills when nothing is waiting there (M7).
+  const idle = t?.state === "nothing_due" || t?.state === "completed";
+  const asked = params.get("view");
+  const view = asked === "skills" || asked === "today" ? asked : idle ? "skills" : "today";
+  const show = (v: "today" | "skills") => setParams(v === "today" ? { view: "today" } : { view: "skills" }, { replace: true });
 
   return (
-    <div className={s.screen}>
+    <div className={view === "skills" ? `${s.screen} ${s.wide}` : s.screen}>
       <header className={s.header}>
         <h1 className={s.wordmark}>Review</h1>
         <AskLink />
       </header>
 
-      {today.isPending ? null : today.isError || !t ? (
+      <div className={s.segmented} role="tablist" aria-label="Review">
+        {(["today", "skills"] as const).map((v) => (
+          <button key={v} type="button" role="tab" aria-selected={view === v} className={view === v ? s.segmentOn : s.segment} onClick={() => show(v)}>
+            {v === "today" ? "Today" : "Skills"}
+          </button>
+        ))}
+      </div>
+
+      {view === "skills" ? (
+        <Suspense>
+          <Skills />
+        </Suspense>
+      ) : today.isPending ? null : today.isError || !t ? (
         <div className={s.empty}>
           <p className={s.emptyTitle}>Couldn't load today's session.</p>
           <p>Check your connection and try again.</p>

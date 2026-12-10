@@ -81,6 +81,8 @@ export type AskChat = Omit<AskChatSummary, "count"> & {
   added: { wordId: string; lemma: string }[];
   /** Lemmas (lower case) from this chat's blocks already in the pool. */
   inPool: string[];
+  /** Every pool word the next message sends to the model, so the chat can say exactly what it sees. */
+  poolSent: { lemma: string; translation: string }[];
 };
 
 /** One line of the streamed reply to POST /ask/chats/:id/messages (newline-delimited JSON). */

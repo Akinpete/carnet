@@ -441,3 +441,42 @@
   background: var(--accent-tint);
   color: var(--ink);
 }
+
+/* Review → Today / Skills (M7). */
+.wide {
+  max-width: 1040px;
+}
+
+.segmented {
+  display: flex;
+  gap: 3px;
+  background: var(--paper-tint);
+  border-radius: var(--radius-card);
+  padding: 3px;
+  margin-top: -14px;
+}
+
+.segment,
+.segmentOn {
+  flex: 1 1 0;
+  min-height: var(--touch);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+
+.segmentOn {
+  background: var(--paper-raised);
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.segment:focus-visible,
+.segmentOn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}

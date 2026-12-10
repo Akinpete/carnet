@@ -1,0 +1,175 @@
+/* Reading practice (M7), after Passage.dc.html. */
+.main {
+  flex: 1 1 auto;
+  padding: 24px var(--gutter) 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.title {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 30px;
+  line-height: 1.15;
+}
+
+.passage {
+  font-family: var(--font-display);
+  font-size: 21px;
+  line-height: 1.55;
+  color: var(--ink);
+}
+
+.markYours,
+.markNew {
+  font: inherit;
+  color: inherit;
+  padding: 0 1px;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  text-decoration: underline dotted var(--ink-faint);
+  text-underline-offset: 4px;
+}
+
+/* New words: tinted, and named "new to you" in the gloss (colour is never the only signal). */
+.markNew {
+  background: var(--accent-tint);
+  border-radius: 2px;
+  text-decoration: none;
+}
+
+.markYours:focus-visible,
+.markNew:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.gloss {
+  font-size: 15px;
+  color: var(--ink-2);
+  border-left: 1px solid var(--line);
+  padding-left: 12px;
+}
+
+.gloss [lang="fr"] {
+  font-family: var(--font-display);
+  font-size: 18px;
+}
+
+.glossTag {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.yours {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-label);
+}
+
+.question {
+  border-top: 1px solid var(--line-soft);
+  padding-top: 16px;
+}
+
+.questionText {
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.picked {
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+
+.note {
+  margin-top: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-label);
+}
+
+.end {
+  border-top: 1px solid var(--line-soft);
+  padding-top: 16px;
+}
+
+.endTitle {
+  font-family: var(--font-display);
+  font-size: 28px;
+  margin-top: 4px;
+}
+
+.newWords {
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-card);
+  background: var(--paper-raised);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.newHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.addAll {
+  min-height: var(--touch);
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.chips {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chips li {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  padding: 3px 12px;
+  font-family: var(--font-display);
+  font-size: 17px;
+}
+
+.actions {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  gap: 10px;
+  padding: 12px var(--gutter) calc(env(safe-area-inset-bottom) + 16px);
+  background: var(--paper);
+  border-top: 1px solid var(--line-soft);
+}
+
+.actions > * {
+  white-space: nowrap;
+}
+
+.error {
+  padding: 0 var(--gutter) 16px;
+  font-size: 13px;
+  color: var(--amber);
+}

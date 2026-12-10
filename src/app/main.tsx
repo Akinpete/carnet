@@ -30,6 +30,10 @@ const Journal = lazy(() => import("./journal/Journal.tsx"));
 const JournalEntries = lazy(() => import("./journal/Journal.tsx").then((m) => ({ default: m.JournalEntries })));
 const Grammar = lazy(() => import("./grammar/Grammar.tsx"));
 const Drill = lazy(() => import("./grammar/Drill.tsx"));
+const Reading = lazy(() => import("./skills/Reading.tsx"));
+const WritingTasks = lazy(() => import("./skills/WritingTasks.tsx"));
+const Writing = lazy(() => import("./skills/Writing.tsx"));
+const Listening = lazy(() => import("./skills/Listening.tsx"));
 const AskList = lazy(() => import("./ask/AskList.tsx"));
 const AskThread = lazy(() => import("./ask/Thread.tsx"));
 
@@ -52,6 +56,10 @@ const router = createBrowserRouter([
   { path: "/signup", element: <PublicOnly><Signup /></PublicOnly> },
   // The session player takes the whole screen: no tab bar, one exit.
   { path: "/review/session", element: <RequireAuth><Suspense><Player /></Suspense></RequireAuth> },
+  { path: "/review/reading", element: <RequireAuth><Suspense><Reading /></Suspense></RequireAuth> },
+  { path: "/review/listening", element: <RequireAuth><Suspense><Listening /></Suspense></RequireAuth> },
+  { path: "/review/writing", element: <RequireAuth><Suspense><WritingTasks /></Suspense></RequireAuth> },
+  { path: "/review/writing/:formatId", element: <RequireAuth><Suspense><Writing /></Suspense></RequireAuth> },
   // So does review-before-commit: its action bar sits where the tab bar would.
   { path: "/inbox/:id", element: <RequireAuth><Suspense><Extract /></Suspense></RequireAuth> },
   // Grammar's add-on drills: full screen too.

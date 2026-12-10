@@ -270,8 +270,22 @@ function SeeDetails({ chat }: { chat: AskChat }) {
           ) : null}
         </>
       ) : (
-        <p className={s.panelText}>A free question: the AI sees your messages, your grammar stage and the words in your pool.</p>
+        <p className={s.panelText}>A free question: the AI sees your messages, your grammar stage and the pool words below.</p>
       )}
+      <p className={`${s.monoSmall} ${s.panelGap}`}>
+        {chat.poolSent.length ? `Pool words it sees · ${chat.poolSent.length}` : "Pool words it sees · none"}
+      </p>
+      {chat.poolSent.length ? (
+        <p className={s.panelFaint}>
+          {chat.poolSent.map((w, i) => (
+            <span key={w.lemma}>
+              {i > 0 ? ", " : ""}
+              <span lang="fr">{w.lemma}</span>
+            </span>
+          ))}
+          . Nothing else from your pool is sent.
+        </p>
+      ) : null}
       <p className={`${s.monoSmall} ${s.panelGap}`}>Came out of this chat</p>
       {chat.added.length ? (
         <ul className={s.outcomes}>
