@@ -68,7 +68,7 @@ function useVisualViewport(ref: React.RefObject<HTMLElement | null>, scroller: R
       const rule = parseFloat(getComputedStyle(el).getPropertyValue("--rule")) || 32;
       const f = field.getBoundingClientRect();
       const b = box.getBoundingClientRect();
-      const bottom = b.bottom - rule * 2;
+      const bottom = b.bottom - rule * 3;
       const top = b.top + rule;
       // Keep the whole pair in view when it fits, so the English stays readable above the French.
       const pair = field.closest("[data-pair]")?.getBoundingClientRect();

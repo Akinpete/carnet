@@ -189,3 +189,18 @@ test("what wasn't translated ends the line, marked, and its sheet says what was 
   await expect(sheet.getByText("I remember still being awake at 2am.")).toBeVisible();
   await expect(sheet.getByText("You didn't write")).toBeVisible();
 });
+
+test("the page runs on below the last line, so the line being written can be pushed up the screen", async ({ page }) => {
+  await fakeApi(page);
+  await page.goto(`/journal/${DATE}`);
+  const field = page.getByLabel("Your next line, in English");
+  await field.focus();
+  // Scroll as far down as the page goes: the writing line climbs into the top half of the box.
+  const { fieldTop, boxTop, boxHeight } = await field.evaluate((el) => {
+    const box = el.closest('[class*="scroll"]') as HTMLElement;
+    box.scrollTop = box.scrollHeight;
+    const b = box.getBoundingClientRect();
+    return { fieldTop: el.getBoundingClientRect().top, boxTop: b.top, boxHeight: b.height };
+  });
+  expect(fieldTop - boxTop).toBeLessThan(boxHeight / 2);
+});

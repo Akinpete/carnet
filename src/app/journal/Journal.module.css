@@ -161,6 +161,15 @@
   overscroll-behavior: contain;
 }
 
+/* Blank ruled paper below the last line, like the rest of a notebook: the line
+   being written can always be scrolled up, clear of the keyboard, instead of
+   stopping at the bottom of the screen. */
+.page::after {
+  content: "";
+  display: block;
+  height: calc(var(--vvh, 100dvh) * 0.6);
+}
+
 .page {
   min-height: 100%;
   padding: 0 var(--page-right) 0 var(--page-left);
