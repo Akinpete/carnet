@@ -42,6 +42,18 @@ export const KIND_LABELS: Record<FixKind, string> = {
   missing: "Missing word",
 };
 
+/** The tag's colour family (canvas Journal · D): spelling, grammar, or the word itself. */
+export const KIND_GROUP: Record<FixKind, "spelling" | "grammar" | "word"> = {
+  spelling: "spelling",
+  tense: "grammar",
+  form: "grammar",
+  agreement: "grammar",
+  gender: "grammar",
+  order: "grammar",
+  word: "word",
+  missing: "word",
+};
+
 /** A fix's identity for "opened": the line, its place and its words, so a re-corrected line starts unopened. */
 export const fixKey = (lineId: string, index: number, fix: JournalFix) => `${lineId}:${index}:${fix.wrong}`;
 

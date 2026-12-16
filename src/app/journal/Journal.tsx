@@ -4,7 +4,7 @@
 // No rich-text library: plain inputs styled to the rule.
 import { AskLink } from "../components/AskLink.tsx";
 import { AskIcon } from "../components/icons.tsx";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import type { JournalLine } from "../../shared/types.ts";
 import { ApiError } from "../lib/api.ts";
@@ -58,16 +58,20 @@ export default function Journal() {
   useVisualViewport(shell);
   const undo = useUndoWord(date);
   // The fix open in the sheet, and the fixes opened before (on this device).
-  const [open, setOpen] = useState<{ lineId: string; index: number } | null>(null);
+  const [open, setOpen] = useState<{ lineId: string; index: number | null } | null>(null);
   const [opened, setOpened] = useState<string[]>(() => loadOpened());
   const openedSet = new Set(opened);
 
   const lines = day.data?.lines ?? [];
-  const openLine = open ? lines.find((l) => l.id === open.lineId && (l.correction?.fixes.length ?? 0) > open.index) : undefined;
-  const show = (lineId: string, index: number) => {
+  const openLine = open
+    ? lines.find((l) => l.id === open.lineId && (open.index === null ? !!l.correction : (l.correction?.fixes.length ?? 0) > open.index))
+    : undefined;
+  const show = (lineId: string, index: number | null) => {
     const line = lines.find((l) => l.id === lineId);
-    const fix = line?.correction?.fixes[index];
-    if (!line || !fix) return;
+    if (!line?.correction) return;
+    if (index === null) return setOpen({ lineId, index });
+    const fix = line.correction.fixes[index];
+    if (!fix) return;
     setOpen({ lineId, index });
     setOpened((list) => {
       const next = addOpened(list, fixKey(lineId, index, fix));
@@ -107,24 +111,24 @@ export default function Journal() {
 
         <div className={s.scroll}>
           <div className={s.page}>
-            <p className={s.dateRow}>{date.split("-").reverse().join(" · ")}</p>
             {lines.map((line) => (
-              <LinePair
-                key={line.id}
-                line={line}
-                date={date}
-                onFrenchFocus={setFrenchFocus}
-                opened={openedSet}
-                current={open?.lineId === line.id ? open.index : null}
-                onShow={(i) => show(line.id, i)}
-              />
+              <Fragment key={line.id}>
+                <LinePair
+                  line={line}
+                  date={date}
+                  onFrenchFocus={setFrenchFocus}
+                  opened={openedSet}
+                  current={open?.lineId === line.id ? open.index : null}
+                  onShow={(i) => show(line.id, i)}
+                />
+                {/* One blank rule after every pair, and nothing else between pairs. */}
+                <div className={s.gap} aria-hidden="true" />
+              </Fragment>
             ))}
             <Composer date={date} mode={mode} onFrenchFocus={setFrenchFocus} prompt={lines.length === 0 ? curriculum?.journalPrompt : undefined} />
             {/* Ruled to the bottom: empty rows are paper, not a form. */}
             {Array.from({ length: 8 }, (_, i) => (
-              <p key={i} className={s.blank} aria-hidden="true">
-                &nbsp;
-              </p>
+              <div key={i} className={s.gap} aria-hidden="true" />
             ))}
           </div>
         </div>
@@ -222,6 +226,26 @@ function JournalAsk({ date }: { date: string }) {
   );
 }
 
+type Label = "EN" | "FR" | "HINT" | "";
+
+/**
+ * One ruled row (canvas Journal · B): its label in the margin (EN, FR), the
+ * pair's bar beside it, and the text from the same left edge for both
+ * languages. A row that wraps takes whole rules.
+ */
+function Row({ label, text, children, dim }: { label: Label; text: string | undefined; children: ReactNode; dim?: boolean }) {
+  const cls = label === "FR" ? s.labelFr : label === "HINT" ? s.labelHint : s.label;
+  return (
+    <div className={s.row}>
+      <span className={`${cls} ${dim ? s.labelDim : ""}`} aria-hidden="true">
+        {label}
+      </span>
+      {/* The row's font sits on the cell itself: a span in another font would stretch the line box off the rule. */}
+      <div className={`${s.text} ${text ?? ""}`}>{children}</div>
+    </div>
+  );
+}
+
 /**
  * The corrected French, each fix marked where it sits: red and wavy until
  * opened, then a quiet dotted line. A fix that can't be placed gets its mark
@@ -246,7 +270,7 @@ function MarkedFrench({
     const cls = [s.mark, seen ? s.markSeen : "", current === index ? s.markOpen : ""].join(" ");
     const label = `Fix ${index + 1} of ${fixes.length}${fix.kind ? `, ${KIND_LABELS[fix.kind].toLowerCase()}` : ""}${seen ? "" : ", not opened yet"}`;
     return (
-      <button key={key} type="button" className={cls} onClick={() => onShow(index)} aria-label={text ? `${text}: ${label}` : label} lang="fr">
+      <button key={key} type="button" className={cls} onClick={() => onShow(index)} aria-label={text ? `${text}: ${label}` : label}>
         {text}
         <span className={s.markNo} aria-hidden="true">
           {index + 1}
@@ -264,6 +288,16 @@ function MarkedFrench({
   );
 }
 
+/** How a pair went, for its bar and chip: right first try, fixed, or shown. */
+function toneOf(line: JournalLine): "first" | "fixed" | "shown" | null {
+  if (line.mode === "reveal") return "shown";
+  if (!line.french) return null;
+  return (line.correction?.fixes.length ?? 0) > 0 ? "fixed" : "first";
+}
+
+const TONE_CLASS = { first: s.toneFirst, fixed: s.toneFixed, shown: s.toneShown } as const;
+
+/** A pair: the English, then the French. Nothing else sits between pairs but one blank rule. */
 function LinePair({
   line,
   date,
@@ -277,63 +311,57 @@ function LinePair({
   onFrenchFocus: (el: HTMLInputElement | null) => void;
   opened: ReadonlySet<string>;
   current: number | null;
-  onShow: (index: number) => void;
+  /** A fix by its number, or null for the line's own notes (shown, or words it added). */
+  onShow: (index: number | null) => void;
 }) {
-  const undo = useUndoWord(date);
   const edit = useEditLine(date);
-  const c = line.correction;
   const awaitingAttempt = line.mode === "hint" && line.french === null;
-  const fixed = !!c && c.fixes.length > 0;
-  const clean = !awaitingAttempt && !fixed && line.mode !== "reveal" && !!line.french;
-  const tone = fixed ? s.pairFixed : clean ? s.pairClean : "";
+  const tone = toneOf(line);
+  const added = line.correction?.added ?? [];
 
   return (
-    <div className={`${s.pair} ${tone}`}>
-      <p className={s.en}>{line.english}</p>
-      {line.hint ? <p className={s.hint}>Hint: {line.hint}</p> : null}
+    <div className={`${s.pair} ${tone ? TONE_CLASS[tone] : ""}`}>
+      <Row label="EN" text={s.en}>
+        {line.english}
+      </Row>
       {awaitingAttempt ? (
-        <FrenchInput
-          id={`fr-${line.id}`}
-          busy={edit.isPending}
-          error={edit.error}
-          onFocus={onFrenchFocus}
-          onSubmit={(attempt) => edit.mutate({ id: line.id, attempt })}
-        />
+        <>
+          {line.hint ? (
+            <Row label="HINT" text={s.hint}>
+              {line.hint}
+            </Row>
+          ) : null}
+          <FrenchInput
+            id={`fr-${line.id}`}
+            busy={edit.isPending}
+            error={edit.error}
+            onFocus={onFrenchFocus}
+            onSubmit={(attempt) => edit.mutate({ id: line.id, attempt })}
+          />
+        </>
       ) : line.french ? (
-        <p className={s.fr} lang="fr">
-          {fixed ? (
-            <MarkedFrench line={line} opened={opened} current={current} onShow={onShow} />
-          ) : (
-            <>
-              {line.french}
-              {clean ? (
-                <span className={s.check} role="img" aria-label="Nothing to fix">
-                  ✓
-                </span>
-              ) : null}
-            </>
-          )}
-        </p>
+        <Row label="FR" text={s.fr}>
+          <span lang="fr" translate="no">
+            {tone === "fixed" ? <MarkedFrench line={line} opened={opened} current={current} onShow={onShow} /> : line.french}
+          </span>
+          {tone === "first" ? (
+            added.length > 0 ? (
+              <button type="button" className={`${s.chip} ${s.chipFirst}`} onClick={() => onShow(null)} aria-label="Right first try. Words it added">
+                <span aria-hidden="true">✓</span>
+                <span className={s.chipWide}>First try</span>
+              </button>
+            ) : (
+              <span className={`${s.chip} ${s.chipFirst}`} role="img" aria-label="Right first try">
+                ✓<span className={s.chipWide}>First try</span>
+              </span>
+            )
+          ) : tone === "shown" ? (
+            <button type="button" className={`${s.chip} ${s.chipShown}`} onClick={() => onShow(null)} aria-label="Shown by Carnet. Words it added">
+              Shown
+            </button>
+          ) : null}
+        </Row>
       ) : null}
-      {/* Fixed lines keep their words-added note in the sheet; the rest say it here. */}
-      {!awaitingAttempt && !fixed && (line.mode === "reveal" || (c?.added.length ?? 0) > 0) ? (
-        <p className={s.note}>
-          {line.mode === "reveal" ? "Shown" : "Yours"}
-          {c?.added.map((a) => (
-            <span key={a.wordId}>
-              {" · "}
-              {a.isNew ? "Added to your pool: " : "Back tomorrow: "}
-              <span lang="fr">{a.lemma}</span>
-              {a.isNew ? (
-                <button type="button" className={s.undo} onClick={() => undo.mutate({ id: line.id, wordId: a.wordId })} disabled={undo.isPending}>
-                  undo
-                </button>
-              ) : null}
-            </span>
-          ))}
-        </p>
-      ) : null}
-      {undo.error ? <p className={s.error}>{undo.error.message}</p> : null}
     </div>
   );
 }
@@ -365,53 +393,65 @@ function FrenchInput({
   };
   return (
     <>
-      <div className={s.frRow}>
-        <label htmlFor={id} className="visually-hidden">
-          Your French
-        </label>
-        <input
-          id={id}
-          ref={ref}
-          className={s.frInput}
-          lang="fr"
-          autoFocus={autoFocus}
-          autoComplete="off"
-          autoCapitalize="sentences"
-          spellCheck={false}
-          enterKeyHint="send"
-          placeholder={speech.state === "listening" ? "Listening…" : "Your French"}
-          value={text}
-          readOnly={busy}
-          onChange={(e) => setText(e.target.value)}
-          onFocus={() => onFocus(ref.current)}
-          onBlur={() => setText((t) => typeAccents(t))}
-          onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
-            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              send();
-            }
-          }}
-        />
-        {speech.path !== "none" ? (
-          <button
-            type="button"
-            className={`${s.dictate} ${speech.state === "listening" ? s.dictateOn : ""}`}
-            aria-label={speech.state === "listening" ? "Stop dictating" : "Dictate this line"}
-            aria-pressed={speech.state === "listening"}
-            onClick={() => (speech.state === "listening" ? speech.stop() : speech.start())}
-          >
-            <svg width="15" height="19" viewBox="0 0 16 20" fill="none" aria-hidden="true">
-              <rect x="5" y="1" width="6" height="10" rx="3" stroke="currentColor" strokeWidth="1.6" />
-              <path d="M1.5 9a6.5 6.5 0 0 0 13 0M8 15.5V19" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-            </svg>
-          </button>
-        ) : null}
-      </div>
-      {busy ? <p className={s.note}>Checking…</p> : null}
-      {speech.state === "transcribing" ? <p className={s.note}>Transcribing…</p> : null}
-      {error && !busy ? <p className={s.error}>{error instanceof ApiError ? error.message : "Couldn't check that line. Try again."}</p> : null}
-      {speech.error ? <p className={s.error}>{speech.error}</p> : null}
+      <Row label="FR" text={s.fr}>
+        <span className={s.inputRow}>
+          <label htmlFor={id} className="visually-hidden">
+            Your French
+          </label>
+          <input
+            id={id}
+            ref={ref}
+            className={s.frInput}
+            lang="fr"
+            translate="no"
+            autoFocus={autoFocus}
+            autoComplete="off"
+            autoCapitalize="sentences"
+            spellCheck={false}
+            enterKeyHint="send"
+            placeholder={speech.state === "listening" ? "Listening…" : "Your French"}
+            value={text}
+            readOnly={busy}
+            onChange={(e) => setText(e.target.value)}
+            onFocus={() => onFocus(ref.current)}
+            onBlur={() => setText((t) => typeAccents(t))}
+            onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                send();
+              }
+            }}
+          />
+          {speech.path !== "none" ? (
+            <button
+              type="button"
+              className={`${s.dictate} ${speech.state === "listening" ? s.dictateOn : ""}`}
+              aria-label={speech.state === "listening" ? "Stop dictating" : "Dictate this line"}
+              aria-pressed={speech.state === "listening"}
+              onClick={() => (speech.state === "listening" ? speech.stop() : speech.start())}
+            >
+              <svg width="15" height="19" viewBox="0 0 16 20" fill="none" aria-hidden="true">
+                <rect x="5" y="1" width="6" height="10" rx="3" stroke="currentColor" strokeWidth="1.6" />
+                <path d="M1.5 9a6.5 6.5 0 0 0 13 0M8 15.5V19" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+              </svg>
+            </button>
+          ) : null}
+        </span>
+      </Row>
+      {busy ? <Status>Checking…</Status> : null}
+      {speech.state === "transcribing" ? <Status>Transcribing…</Status> : null}
+      {error && !busy ? <Status error>{error instanceof ApiError ? error.message : "Couldn't check that line. Try again."}</Status> : null}
+      {speech.error ? <Status error>{speech.error}</Status> : null}
     </>
+  );
+}
+
+/** A passing word under the line being written (checking, an error): gone once the pair is done. */
+function Status({ children, error }: { children: ReactNode; error?: boolean }) {
+  return (
+    <Row label="" text={error ? s.error : s.note}>
+      <span role={error ? "alert" : undefined}>{children}</span>
+    </Row>
   );
 }
 
@@ -449,26 +489,28 @@ function Composer({
 
   return (
     <div className={s.pair}>
-      <label htmlFor="en-next" className="visually-hidden">
-        Your next line, in English
-      </label>
-      <input
-        id="en-next"
-        ref={englishRef}
-        className={s.enInput}
-        autoComplete="off"
-        enterKeyHint={mode === "attempt" ? "next" : "send"}
-        placeholder={prompt ?? (mode === "reveal" ? "A line in English, then Enter to see it in French" : "A line in English, then Enter")}
-        value={english}
-        readOnly={step === "french" || add.isPending}
-        onChange={(e) => setEnglish(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-            e.preventDefault();
-            commitEnglish();
-          }
-        }}
-      />
+      <Row label="EN" text={s.en} dim={!english && step === "english"}>
+        <label htmlFor="en-next" className="visually-hidden">
+          Your next line, in English
+        </label>
+        <input
+          id="en-next"
+          ref={englishRef}
+          className={s.enInput}
+          autoComplete="off"
+          enterKeyHint={mode === "attempt" ? "next" : "send"}
+          placeholder={prompt ?? (mode === "reveal" ? "Write the next line in English, then Enter to see it in French" : "Write the next line in English…")}
+          value={english}
+          readOnly={step === "french" || add.isPending}
+          onChange={(e) => setEnglish(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              commitEnglish();
+            }
+          }}
+        />
+      </Row>
       {step === "french" ? (
         <FrenchInput
           id="fr-next"
@@ -479,9 +521,9 @@ function Composer({
           onSubmit={(attempt) => add.mutate({ english: english.trim(), mode: "attempt", attempt }, { onSuccess: reset })}
         />
       ) : add.isPending ? (
-        <p className={s.note}>{mode === "hint" ? "Finding a hint…" : "Translating…"}</p>
+        <Status>{mode === "hint" ? "Finding a hint…" : "Translating…"}</Status>
       ) : add.error ? (
-        <p className={s.error}>{add.error instanceof ApiError ? add.error.message : "Couldn't do that. Try again."}</p>
+        <Status error>{add.error instanceof ApiError ? add.error.message : "Couldn't do that. Try again."}</Status>
       ) : null}
     </div>
   );

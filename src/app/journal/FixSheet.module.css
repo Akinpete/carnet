@@ -1,22 +1,73 @@
-/* The fix sheet (canvas Journal · B), on the light page: a bottom sheet on
- * phones, a side panel at 900px and up. */
+/* The fix sheet (canvas Journal · B): a bottom sheet on phones, a side panel
+ * at 900px and up. Dark mode uses the canvas's exact values; light mode the
+ * same roles on paper. */
 
 .sheet {
+  --s-ground: var(--paper-raised);
+  --s-edge: var(--line-soft);
+  --s-grip: var(--line);
+  --s-dim: rgb(17 17 16 / 0.4);
+  --s-label: #8a8780;
+  --s-faint: #6b6862;
+  --s-ink: var(--ink);
+  --s-body: #3c3a35;
+  --s-muted: #6b6862;
+  --s-box: var(--paper-journal);
+  --s-box-edge: var(--line-faint);
+  --s-ask-edge: #d9b98a;
+  --s-ask: #8a5a12;
+  --s-pager-edge: var(--line);
+  --s-step: #5c5a54;
+  --s-step-off: #d6d2c8;
+  --s-spelling: #2f7f74;
+  --s-grammar: #a86f1f;
+  --s-word: #b4533f;
+
   margin: auto auto 0;
   width: 100%;
   max-width: 560px;
   max-height: 86dvh;
   padding: 0;
-  border: 1px solid var(--line);
-  border-bottom: 0;
+  border: 0;
+  border-top: 1px solid var(--s-edge);
   border-radius: 14px 14px 0 0;
-  background: var(--paper-raised);
-  color: var(--ink);
+  background: var(--s-ground);
+  color: var(--s-ink);
   overflow-y: auto;
 }
 
+@media (prefers-color-scheme: dark) {
+  .sheet {
+    --s-ground: #1f1e1c;
+    --s-edge: #34332f;
+    --s-grip: #45433e;
+    --s-dim: rgb(8 8 7 / 0.55);
+    --s-label: #8a8780;
+    --s-faint: #6b6862;
+    --s-ink: #edeae3;
+    --s-body: #c9c5bc;
+    --s-muted: #9c988f;
+    --s-box: #191918;
+    --s-box-edge: #2e2d2a;
+    --s-ask-edge: #6b5230;
+    --s-ask: #d9a35e;
+    --s-pager-edge: #3a3936;
+    --s-step: #a8a49b;
+    --s-step-off: #45433e;
+    --s-spelling: #6fc2b5;
+    --s-grammar: #d9a35e;
+    --s-word: #e3897a;
+  }
+}
+
 .sheet::backdrop {
-  background: rgb(17 17 16 / 0.4);
+  background: rgb(8 8 7 / 0.55);
+}
+
+@media (prefers-color-scheme: light) {
+  .sheet::backdrop {
+    background: rgb(17 17 16 / 0.4);
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -32,7 +83,7 @@
 }
 
 .body {
-  padding: 10px 20px calc(24px + env(safe-area-inset-bottom));
+  padding: 10px 20px calc(30px + env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
 }
@@ -40,9 +91,9 @@
 .grip {
   width: 36px;
   height: 4px;
-  margin: 0 auto 12px;
+  margin: 0 auto 16px;
   border-radius: 2px;
-  background: var(--line-soft);
+  background: var(--s-grip);
 }
 
 .head {
@@ -55,17 +106,18 @@
 .label,
 .kind,
 .poolTag,
-.pageCount {
+.pageCount,
+.undo {
   font-family: var(--font-mono);
   text-transform: uppercase;
-  letter-spacing: 0.1em;
 }
 
 .count {
   margin: 0;
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 400;
-  color: var(--ink-label);
+  letter-spacing: 0.1em;
+  color: var(--s-label);
 }
 
 .count:focus {
@@ -78,36 +130,49 @@
 }
 
 .kind {
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   height: 18px;
   padding: 0 6px;
-  border: 1px solid var(--amber);
-  border-radius: var(--radius-control);
-  font-size: 9px;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  font-size: 8.5px;
   letter-spacing: 0.08em;
-  color: var(--amber);
+  line-height: 1;
 }
 
+.kindSpelling {
+  color: var(--s-spelling);
+}
+.kindGrammar {
+  color: var(--s-grammar);
+}
+.kindWord {
+  color: var(--s-word);
+}
+
+/* The canvas's × is 20px text; the button around it keeps the 44px target. */
 .close {
-  margin-left: auto;
+  margin: -12px -12px -12px auto;
   width: var(--touch);
   height: var(--touch);
-  margin-right: -12px;
   display: grid;
   place-items: center;
   border: 0;
   background: transparent;
-  color: var(--ink-faint);
+  font-size: 20px;
+  line-height: 1;
+  color: var(--s-label);
   cursor: pointer;
 }
 
 .close:hover {
-  color: var(--ink);
+  color: var(--s-ink);
 }
 
 .change {
-  margin: 8px 0 0;
+  margin: 16px 0 0;
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
@@ -116,44 +181,51 @@
 
 .wrong {
   font-size: 16px;
-  color: var(--ink-faint);
-  text-decoration-thickness: 1px;
+  color: var(--s-label);
+  text-decoration: line-through;
 }
 
 .arrow {
-  color: var(--ink-faint);
+  color: var(--s-faint);
 }
 
-.right {
+.right,
+.line {
   font-family: var(--font-display);
   font-size: 27px;
   line-height: 1.1;
-  color: var(--ink);
+  color: var(--s-ink);
 }
 
-.why {
-  margin: 12px 0 0;
+.line {
+  margin: 16px 0 0;
+}
+
+.why,
+.whyAfterLabel {
+  margin: 14px 0 0;
   font-size: 15px;
   line-height: 1.55;
-  color: var(--ink-2);
+  color: var(--s-body);
+}
+
+.whyAfterLabel {
+  margin-top: 0;
 }
 
 .label {
   margin: 16px 0 6px;
   font-size: 9px;
-  color: var(--ink-label);
-}
-
-.label + .why {
-  margin-top: 0;
+  letter-spacing: 0.1em;
+  color: var(--s-faint);
 }
 
 .wrote {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 17px;
-  line-height: 1.5;
-  color: var(--ink-muted);
+  font-size: 16px;
+  line-height: 1.4;
+  color: var(--s-muted);
 }
 
 .wroteMark,
@@ -166,7 +238,7 @@
 }
 
 .wroteOn {
-  color: var(--ink);
+  color: var(--s-ink);
   background: var(--fix-mark-tint);
   border-radius: 2px;
   padding: 0 2px;
@@ -174,14 +246,13 @@
 
 .pool {
   margin-top: 16px;
-  min-height: var(--touch);
-  padding: 0 4px 0 12px;
+  padding: 10px 12px;
   display: flex;
   align-items: center;
   gap: 8px;
-  background: var(--paper-journal);
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius-card);
+  background: var(--s-box);
+  border: 1px solid var(--s-box-edge);
+  border-radius: 3px;
 }
 
 .pool + .pool {
@@ -196,33 +267,32 @@
 
 .poolText {
   font-size: 13px;
-  color: var(--ink-2);
+  color: var(--s-body);
 }
 
 .poolWord {
   font-family: var(--font-display);
-  font-size: 16px;
+  font-size: 15px;
 }
 
+/* The canvas's UNDO is a small word; its button keeps the 44px target. */
 .undo {
-  margin-left: auto;
+  margin: -10px -8px -10px auto;
   min-height: var(--touch);
-  padding: 0 10px;
+  padding: 0 8px;
   border: 0;
   background: transparent;
-  font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 9px;
   letter-spacing: 0.06em;
-  text-transform: uppercase;
   text-decoration: underline;
-  color: var(--ink-muted);
+  color: var(--s-label);
   cursor: pointer;
 }
 
 .error {
   margin: 12px 0 0;
   font-size: 13px;
-  color: var(--amber);
+  color: var(--s-ask);
 }
 
 .actions {
@@ -234,17 +304,17 @@
 .ask {
   flex: 1 1 auto;
   min-height: 48px;
-  border: 1px solid var(--warm-line);
-  border-radius: var(--radius-card);
-  background: var(--warm);
+  border: 1px solid var(--s-ask-edge);
+  border-radius: 3px;
+  background: transparent;
   font: inherit;
   font-size: 15px;
-  color: var(--amber);
+  color: var(--s-ask);
   cursor: pointer;
 }
 
 .ask:hover {
-  border-color: var(--amber);
+  border-color: var(--s-ask);
 }
 
 .ask:disabled {
@@ -255,32 +325,32 @@
 .pager {
   flex: 0 0 auto;
   min-height: 48px;
-  padding: 0 2px;
+  padding: 0 4px;
   display: flex;
   align-items: center;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
+  gap: 2px;
+  border: 1px solid var(--s-pager-edge);
+  border-radius: 3px;
 }
 
 .step {
-  width: var(--touch);
+  width: 36px;
   height: var(--touch);
   border: 0;
   background: transparent;
-  font-size: 20px;
-  color: var(--ink-muted);
+  font-size: 18px;
+  color: var(--s-step);
   cursor: pointer;
 }
 
 .step:disabled {
-  color: var(--line);
+  color: var(--s-step-off);
   cursor: default;
 }
 
 .pageCount {
   font-size: 10px;
-  letter-spacing: 0.06em;
-  color: var(--ink-faint);
+  color: var(--s-faint);
 }
 
 /* Desktop: a panel down the right of the journal; the page shifts over, nothing is covered. */
@@ -294,7 +364,7 @@
     height: 100dvh;
     max-height: none;
     border: 0;
-    border-left: 1px solid var(--line-soft);
+    border-left: 1px solid var(--s-edge);
     border-radius: 0;
     z-index: 20;
   }

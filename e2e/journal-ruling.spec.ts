@@ -68,7 +68,8 @@ test("every row of the journal sits on the ruling", async ({ page }) => {
     const top = pageEl.getBoundingClientRect().top;
     const off: string[] = [];
     // Every row: the paragraphs and inputs directly in the page or a line pair.
-    const rows = pageEl.querySelectorAll(":scope > p, :scope > div > p, :scope > div > input, :scope > div > div");
+    // Every row: each pair and the blank rule after it, and each row inside a pair.
+    const rows = pageEl.querySelectorAll(":scope > div, :scope > div > div");
     for (const el of rows) {
       const r = el.getBoundingClientRect();
       const start = (r.top - top) / rule;

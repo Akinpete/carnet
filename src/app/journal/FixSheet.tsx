@@ -1,20 +1,23 @@
 // One line's fixes, one at a time (canvas Journal · B): a bottom sheet on
 // phones, a side panel at 900px and up, so the page stays a page. The marks
-// stay on the ruling; the detail lives here.
+// stay on the ruling; the detail lives here. With no fix chosen it shows the
+// line's own notes: a shown line, or the words a right line added.
 import { useEffect, useLayoutEffect, useRef, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router";
 import type { JournalLine } from "../../shared/types.ts";
 import { ApiError } from "../lib/api.ts";
 import { useStartChat } from "../lib/ask.ts";
-import { askAbout, KIND_LABELS, markSegments } from "./marks.ts";
+import { askAbout, KIND_GROUP, KIND_LABELS, markSegments } from "./marks.ts";
 import s from "./FixSheet.module.css";
 
 const DESKTOP = "(min-width: 900px)";
+const GROUP_CLASS = { spelling: s.kindSpelling, grammar: s.kindGrammar, word: s.kindWord } as const;
 
 type Props = {
   line: JournalLine;
   date: string;
-  index: number;
+  /** The fix shown, or null for the line's own notes. */
+  index: number | null;
   onIndex: (i: number) => void;
   onClose: () => void;
   onUndo: (wordId: string) => void;
@@ -25,17 +28,16 @@ type Props = {
 export function FixSheet({ line, date, index, onIndex, onClose, onUndo, undoing, undoError }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const opener = useRef<Element | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   const navigate = useNavigate();
   const startChat = useStartChat();
   const c = line.correction!;
   const fixes = c.fixes;
-  const fix = fixes[index]!;
   const total = fixes.length;
+  const fix = index === null ? null : fixes[index]!;
   // Lines corrected before each fix had its own why: the line's one explanation stands in.
-  const why = fix.why ?? (fixes.some((f) => f.why) ? null : c.explanation);
-  const whyIsLine = !fix.why && !!why && total > 1;
-
-  const heading = useRef<HTMLHeadingElement>(null);
+  const why = fix ? (fix.why ?? (fixes.some((f) => f.why) ? null : c.explanation)) : null;
+  const whyIsLine = !!fix && !fix.why && !!why && total > 1;
 
   // Open once: modal on phones (focus trapped, Escape closes), a panel beside the page on desktop.
   // Focus goes to the heading, and back to the mark that opened it on close.
@@ -65,14 +67,15 @@ export function FixSheet({ line, date, index, onIndex, onClose, onUndo, undoing,
     if (e.key === "Escape") {
       e.preventDefault();
       onClose();
-    } else if (e.key === "ArrowRight") go(index + 1);
-    else if (e.key === "ArrowLeft") go(index - 1);
+    } else if (index !== null && e.key === "ArrowRight") go(index + 1);
+    else if (index !== null && e.key === "ArrowLeft") go(index - 1);
   };
 
-  const ask = () =>
-    startChat.mutate({ journalDate: date }, { onSuccess: ({ id }) => navigate(`/ask/${id}`, { state: { draft: askAbout(fix) } }) });
+  const draft = fix ? askAbout(fix) : `Can you explain « ${line.french ?? ""} »?`;
+  const ask = () => startChat.mutate({ journalDate: date }, { onSuccess: ({ id }) => navigate(`/ask/${id}`, { state: { draft } }) });
 
-  const wrote = line.attempt ? markSegments(line.attempt, fixes, (f) => f.wrong).segments : [];
+  const wrote = fix && line.attempt ? markSegments(line.attempt, fixes, (f) => f.wrong).segments : [];
+  const shown = line.mode === "reveal";
 
   return (
     <dialog
@@ -85,7 +88,7 @@ export function FixSheet({ line, date, index, onIndex, onClose, onUndo, undoing,
         onClose();
       }}
       onClick={(e) => {
-        // A tap on the backdrop (the dialog itself, outside its body) closes it.
+        // A tap on the dimmed page (the dialog itself, outside its body) closes it.
         if (e.target === ref.current) onClose();
       }}
     >
@@ -93,57 +96,66 @@ export function FixSheet({ line, date, index, onIndex, onClose, onUndo, undoing,
         <span className={s.grip} aria-hidden="true" />
         <div className={s.head}>
           <h2 id="fix-heading" ref={heading} tabIndex={-1} className={s.count} aria-live="polite">
-            Fix {index + 1} of {total}
+            {index === null ? (shown ? "Shown" : "First try") : `Fix ${index + 1} of ${total}`}
           </h2>
-          {fix.kind ? <span className={s.kind}>{KIND_LABELS[fix.kind]}</span> : null}
+          {fix?.kind ? <span className={`${s.kind} ${GROUP_CLASS[KIND_GROUP[fix.kind]]}`}>{KIND_LABELS[fix.kind]}</span> : null}
           <button type="button" className={s.close} onClick={onClose} aria-label="Close">
-            <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
-              <path d="M2.5 2.5l9 9M11.5 2.5l-9 9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-            </svg>
+            ×
           </button>
         </div>
 
-        <p className={s.change}>
-          <del className={s.wrong} lang="fr">
-            {fix.wrong}
-          </del>
-          <span className={s.arrow} aria-label="becomes">
-            →
-          </span>
-          <span className={s.right} lang="fr">
-            {fix.right || "(leave it out)"}
-          </span>
-        </p>
-
-        {why ? (
+        {fix ? (
           <>
-            {whyIsLine ? <p className={s.label}>About this line</p> : null}
-            <p className={s.why}>{why}</p>
-          </>
-        ) : null}
-
-        {line.attempt ? (
-          <>
-            <p className={s.label}>You wrote</p>
-            <p className={s.wrote} lang="fr">
-              {wrote.map((seg, i) =>
-                seg.fix === null ? (
-                  <span key={i}>{seg.text}</span>
-                ) : (
-                  <mark key={i} className={seg.fix === index ? s.wroteOn : s.wroteMark}>
-                    {seg.text}
-                  </mark>
-                ),
-              )}
+            <p className={s.change}>
+              <del className={s.wrong} lang="fr" translate="no">
+                {fix.wrong}
+              </del>
+              <span className={s.arrow} aria-label="becomes">
+                →
+              </span>
+              <span className={s.right} lang="fr" translate="no">
+                {fix.right || "(leave it out)"}
+              </span>
             </p>
+
+            {why ? (
+              <>
+                {whyIsLine ? <p className={s.label}>About this line</p> : null}
+                <p className={whyIsLine ? s.whyAfterLabel : s.why}>{why}</p>
+              </>
+            ) : null}
+
+            {line.attempt ? (
+              <>
+                <p className={s.label}>You wrote</p>
+                <p className={s.wrote} lang="fr" translate="no">
+                  {wrote.map((seg, i) =>
+                    seg.fix === null ? (
+                      <span key={i}>{seg.text}</span>
+                    ) : (
+                      <mark key={i} className={seg.fix === index ? s.wroteOn : s.wroteMark}>
+                        {seg.text}
+                      </mark>
+                    ),
+                  )}
+                </p>
+              </>
+            ) : null}
           </>
-        ) : null}
+        ) : (
+          <>
+            <p className={s.line} lang="fr" translate="no">
+              {line.french}
+            </p>
+            <p className={s.why}>{shown ? "You asked to see this one." : "Right first try. Nothing to fix."}</p>
+          </>
+        )}
 
         {c.added.map((a) => (
           <div key={a.wordId} className={s.pool}>
             <span className={s.poolTag}>{a.isNew ? "+ Pool" : "Tomorrow"}</span>
             <span className={s.poolText}>
-              <span lang="fr" className={s.poolWord}>
+              <span lang="fr" translate="no" className={s.poolWord}>
                 {a.lemma}
               </span>{" "}
               {a.isNew ? "added" : "comes back tomorrow"}
@@ -171,7 +183,7 @@ export function FixSheet({ line, date, index, onIndex, onClose, onUndo, undoing,
           <button type="button" className={s.ask} onClick={ask} disabled={startChat.isPending}>
             {startChat.isPending ? "Opening…" : "Ask about this"}
           </button>
-          {total > 1 ? (
+          {index !== null && total > 1 ? (
             <div className={s.pager} role="group" aria-label="Fixes in this line">
               <button type="button" className={s.step} onClick={() => go(index - 1)} disabled={index === 0} aria-label="Previous fix">
                 ‹
