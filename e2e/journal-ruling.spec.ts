@@ -24,7 +24,10 @@ const LINES = [
     french: "J'ai essayé de commander en français.",
     attempt: "J'ai essayer de commander en français.",
     correction: {
-      fixes: [{ wrong: "essayer", right: "essayé" }],
+      fixes: [
+        { wrong: "essayer", right: "essayé", kind: "form", why: "After ai, the next verb is a participle." },
+        { wrong: "en francais", right: "", kind: "spelling", why: "Français takes a cedilla." },
+      ],
       explanation: "The helper ai already carries the tense, so the next verb becomes a participle.",
       added: [{ wordId: "wrd_1", lemma: "essayer", isNew: false }],
     },
@@ -82,4 +85,22 @@ test("every row of the journal sits on the ruling", async ({ page }) => {
   // The picture, too, where the baseline was made: font rendering differs a little between machines,
   // so CI relies on the exact geometry above.
   if (!process.env.CI) await expect(page.locator('[class*="page"]').first()).toHaveScreenshot("journal-page.png");
+});
+
+test("a fix mark opens its sheet, steps through the line's fixes, and quiets once opened", async ({ page }) => {
+  await fakeApi(page);
+  await page.goto(`/journal/${DATE}`);
+  const mark = page.getByRole("button", { name: /^essayé: Fix 1 of 2, form, not opened yet$/ });
+  await expect(mark).toBeVisible();
+  await mark.click();
+  const sheet = page.getByRole("dialog", { name: "Fix 1 of 2" });
+  await expect(sheet).toBeVisible();
+  await expect(sheet.getByText("After ai, the next verb is a participle.")).toBeVisible();
+  await expect(sheet.getByText("essayer", { exact: true }).first()).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("dialog", { name: "Fix 2 of 2" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  // Opened: the mark no longer says so, and focus came back to the page.
+  await expect(page.getByRole("button", { name: /^essayé: Fix 1 of 2, form$/ })).toBeFocused();
 });

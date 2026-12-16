@@ -1,11 +1,11 @@
-// Ask (M6; canvas Ask, AskDays, AskDesktop): chats about a card or about
-// anything in French. Replies stream as newline-delimited JSON events. A
+// Ask (M6; canvas Ask, AskDays, AskDesktop): chats about a card, a journal
+// page, or anything in French. Replies stream as newline-delimited JSON events. A
 // reply never touches a word's schedule; words join the pool only when the
 // learner taps "+ Pool".
 import { and, asc, desc, eq, gt } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
-import { askChats, askMessages, users, userWords, words } from "../../db/schema.sqlite.ts";
+import { askChats, askMessages, journalEntries, users, userWords, words } from "../../db/schema.sqlite.ts";
 import { ASK_DAILY, type AskChat, type AskChatSummary, type AskEvent, type AskIndex, type AskMessage } from "../../shared/ask.ts";
 import { AiError } from "../ai.ts";
 import type { AppEnv } from "../env.ts";
@@ -23,6 +23,7 @@ import {
   contextForCard,
   history,
   inPool,
+  journalPage,
   learnerSection,
   poolSent,
   messageOf,
@@ -38,6 +39,7 @@ const DAY = 24 * 60 * 60;
 
 const newChat = z.union([
   z.object({ sessionId: z.string().min(1).max(80), wordId: z.string().min(1).max(80) }),
+  z.object({ journalDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }),
   z.object({}).strict(),
 ]);
 const messageBody = z.object({
@@ -53,11 +55,14 @@ const quizBody = z.object({
 
 type ChatRow = typeof askChats.$inferSelect;
 
+const summaryOfPage = (lines: { fixes: unknown[] }[]) => ({ lines: lines.length, fixes: lines.reduce((n, l) => n + l.fixes.length, 0) });
+
 const summaryOf = (row: ChatRow): AskChatSummary => ({
   id: row.id,
-  title: row.title ?? (row.context ? row.context.lemma : "A question"),
+  title: row.title ?? (row.context ? row.context.lemma : row.journalDate ? "Your journal page" : "A question"),
   origin: row.origin,
   lemma: row.context?.lemma ?? null,
+  journalDate: row.journalDate,
   preview: row.preview,
   count: row.messageCount,
   day: row.day,
@@ -114,15 +119,17 @@ export const askRoutes = new Hono<AppEnv>()
       ...summary,
       context: row.context,
       messages,
-      starters: last ? last.chips : startersFor(row.context),
+      starters: last ? last.chips : startersFor(row.context, !!row.journalDate),
       added,
       inPool: have,
       poolSent: await poolSent(ctx.db, user.id, row.context),
+      journal: row.journalDate ? summaryOfPage(await journalPage(ctx.db, user.id, row.journalDate)) : null,
     };
     return c.json(body, 200);
   })
   .use(idempotency)
-  // A chat from a card (one per answered card: a second tap reopens it), or a free one.
+  // A chat from a card (one per answered card: a second tap reopens it), from a
+  // journal page (one per day, likewise), or a free one.
   .post("/chats", validate("json", newChat), async (c) => {
     const { ctx, user } = c.var;
     const body = c.req.valid("json");
@@ -145,6 +152,37 @@ export const askRoutes = new Hono<AppEnv>()
         sessionId: body.sessionId,
         wordId: body.wordId,
         context,
+        day: await today(ctx.db, user.id),
+        preview: null,
+        messageCount: 0,
+        createdAt: now,
+        updatedAt: now,
+      });
+      return c.json({ id }, 201);
+    }
+    if ("journalDate" in body) {
+      const existing = await ctx.db
+        .select({ id: askChats.id })
+        .from(askChats)
+        .where(and(eq(askChats.userId, user.id), eq(askChats.journalDate, body.journalDate)))
+        .get();
+      if (existing) return c.json({ id: existing.id }, 200);
+      const line = await ctx.db
+        .select({ id: journalEntries.id })
+        .from(journalEntries)
+        .where(and(eq(journalEntries.userId, user.id), eq(journalEntries.entryDate, body.journalDate)))
+        .get();
+      if (!line) throw new AppError(409, "nothing_written", "Write a line first, then ask about the page.");
+      const id = newId("ask");
+      await ctx.db.insert(askChats).values({
+        id,
+        userId: user.id,
+        title: null,
+        origin: "journal",
+        sessionId: null,
+        wordId: null,
+        context: null,
+        journalDate: body.journalDate,
         day: await today(ctx.db, user.id),
         preview: null,
         messageCount: 0,
@@ -262,7 +300,7 @@ export const askStream = new Hono<AppEnv>()
       replyTo: null,
       createdAt: learnerAt,
     });
-    const system = `${ASK_SYSTEM}\n\n${await learnerSection(ctx, user.id, row.context)}`;
+    const system = `${ASK_SYSTEM}\n\n${await learnerSection(ctx, user.id, row.context, row.journalDate)}`;
     const messages = [...history(prior.map(messageOf)), { role: "user" as const, content: body.text }];
 
     const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();

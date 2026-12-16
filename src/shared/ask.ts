@@ -23,7 +23,7 @@ export type AskQuiz = { type: "quiz"; title: string; items: { en: string; fr: st
 
 export type AskBlock = AskTable | AskWords | AskExamples | AskContrast | AskCheck | AskQuiz;
 
-export type AskOrigin = "missed" | "passed" | "free";
+export type AskOrigin = "missed" | "passed" | "free" | "journal";
 
 /** What the AI can see about the card a chat came from. Built by the server from the learner's own records. */
 export type AskContext = {
@@ -61,6 +61,8 @@ export type AskChatSummary = {
   origin: AskOrigin;
   /** The card's word, for the origin tag. */
   lemma: string | null;
+  /** A chat about a journal page: that day. */
+  journalDate: string | null;
   preview: string | null;
   count: number;
   day: string;
@@ -83,6 +85,8 @@ export type AskChat = Omit<AskChatSummary, "count"> & {
   inPool: string[];
   /** Every pool word the next message sends to the model, so the chat can say exactly what it sees. */
   poolSent: { lemma: string; translation: string }[];
+  /** A journal chat: the page as the AI sees it now (it's read fresh for every message). */
+  journal: { lines: number; fixes: number } | null;
 };
 
 /** One line of the streamed reply to POST /ask/chats/:id/messages (newline-delimited JSON). */

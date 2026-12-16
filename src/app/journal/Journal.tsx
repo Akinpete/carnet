@@ -3,15 +3,19 @@
 // written, and every row's line-height is the rule, so text sits on the lines.
 // No rich-text library: plain inputs styled to the rule.
 import { AskLink } from "../components/AskLink.tsx";
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Link, useParams } from "react-router";
+import { AskIcon } from "../components/icons.tsx";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { Link, useNavigate, useParams } from "react-router";
 import type { JournalLine } from "../../shared/types.ts";
 import { ApiError } from "../lib/api.ts";
+import { useStartChat } from "../lib/ask.ts";
 import { frenchLongDay, isoDay } from "../lib/dates.ts";
 import { ACCENT_ROW, typeAccents, useAddLine, useEditLine, useJournalDay, useJournalIndex, useUndoWord } from "../lib/journal.ts";
 import { useCurriculum } from "../lib/curriculum.ts";
 import { useMe } from "../lib/session.ts";
 import { useSpeech } from "../lib/speech.ts";
+import { FixSheet } from "./FixSheet.tsx";
+import { addOpened, fixKey, KIND_LABELS, loadOpened, markSegments, saveOpened } from "./marks.ts";
 import s from "./Journal.module.css";
 
 type Mode = JournalLine["mode"];
@@ -52,13 +56,30 @@ export default function Journal() {
   const [frenchFocus, setFrenchFocus] = useState<HTMLInputElement | null>(null);
   const shell = useRef<HTMLDivElement>(null);
   useVisualViewport(shell);
+  const undo = useUndoWord(date);
+  // The fix open in the sheet, and the fixes opened before (on this device).
+  const [open, setOpen] = useState<{ lineId: string; index: number } | null>(null);
+  const [opened, setOpened] = useState<string[]>(() => loadOpened());
+  const openedSet = new Set(opened);
 
   const lines = day.data?.lines ?? [];
+  const openLine = open ? lines.find((l) => l.id === open.lineId && (l.correction?.fixes.length ?? 0) > open.index) : undefined;
+  const show = (lineId: string, index: number) => {
+    const line = lines.find((l) => l.id === lineId);
+    const fix = line?.correction?.fixes[index];
+    if (!line || !fix) return;
+    setOpen({ lineId, index });
+    setOpened((list) => {
+      const next = addOpened(list, fixKey(lineId, index, fix));
+      saveOpened(next);
+      return next;
+    });
+  };
   const fixes = lines.reduce((n, l) => n + (l.correction?.fixes.length ?? 0), 0);
   const added = lines.reduce((n, l) => n + (l.correction?.added.filter((a) => a.isNew).length ?? 0), 0);
 
   return (
-    <div className={s.journal} ref={shell}>
+    <div className={s.journal} ref={shell} data-panel={openLine ? "open" : undefined}>
       <Entries current={date} today={today} />
       <div className={s.main}>
         <header className={s.top}>
@@ -73,13 +94,13 @@ export default function Journal() {
             <span className={s.saved} aria-live="polite">
               {day.isFetching ? "" : "Saved"}
             </span>
-            <AskLink />
+            {lines.length > 0 ? <JournalAsk date={date} /> : <AskLink />}
           </span>
         </header>
         <div className={s.status}>
           <span>
             {curriculum ? <span className={s.practising}>Practising · {curriculum.current.short} · </span> : null}
-            {lines.length} {lines.length === 1 ? "line" : "lines"} · {fixes} {fixes === 1 ? "fix" : "fixes"}
+            {lines.length} {lines.length === 1 ? "pair" : "pairs"} · {fixes} {fixes === 1 ? "fix" : "fixes"}
           </span>
           <ModeSwitch mode={mode} onChange={setMode} className={s.modesDesktop} />
         </div>
@@ -88,7 +109,15 @@ export default function Journal() {
           <div className={s.page}>
             <p className={s.dateRow}>{date.split("-").reverse().join(" · ")}</p>
             {lines.map((line) => (
-              <LinePair key={line.id} line={line} date={date} onFrenchFocus={setFrenchFocus} />
+              <LinePair
+                key={line.id}
+                line={line}
+                date={date}
+                onFrenchFocus={setFrenchFocus}
+                opened={openedSet}
+                current={open?.lineId === line.id ? open.index : null}
+                onShow={(i) => show(line.id, i)}
+              />
             ))}
             <Composer date={date} mode={mode} onFrenchFocus={setFrenchFocus} prompt={lines.length === 0 ? curriculum?.journalPrompt : undefined} />
             {/* Ruled to the bottom: empty rows are paper, not a form. */}
@@ -104,6 +133,20 @@ export default function Journal() {
           {lines.length} {lines.length === 1 ? "line" : "lines"} · {fixes} {fixes === 1 ? "correction" : "corrections"} · {added}{" "}
           {added === 1 ? "word" : "words"} added to the pool
         </footer>
+
+        {openLine && open ? (
+          <FixSheet
+            key={openLine.id}
+            line={openLine}
+            date={date}
+            index={open.index}
+            onIndex={(i) => show(openLine.id, i)}
+            onClose={() => setOpen(null)}
+            onUndo={(wordId) => undo.mutate({ id: openLine.id, wordId })}
+            undoing={undo.isPending}
+            undoError={undo.error?.message ?? null}
+          />
+        ) : null}
 
         <div className={s.dock}>
           {frenchFocus ? <AccentRow target={frenchFocus} /> : null}
@@ -161,31 +204,91 @@ export function JournalEntries() {
   );
 }
 
-/** The French as corrected: their words, the wrong ones struck through, the right ones beside them. */
-function Corrected({ attempt, fixes }: { attempt: string; fixes: { wrong: string; right: string }[] }) {
-  const out: ReactNode[] = [];
-  let cursor = 0;
-  const lower = attempt.toLowerCase();
-  fixes.forEach((f, i) => {
-    const at = lower.indexOf(f.wrong.toLowerCase(), cursor);
-    if (at === -1) return;
-    out.push(attempt.slice(cursor, at));
-    out.push(<del key={`d${i}`}>{attempt.slice(at, at + f.wrong.length)}</del>, " ", <strong key={`s${i}`}>{f.right}</strong>);
-    cursor = at + f.wrong.length;
-  });
-  out.push(attempt.slice(cursor));
-  return <>{out}</>;
+/** The journal's Ask: a chat about this page, which sees every line and its fixes (one chat per day). */
+function JournalAsk({ date }: { date: string }) {
+  const navigate = useNavigate();
+  const start = useStartChat();
+  return (
+    <button
+      type="button"
+      className={s.ask}
+      aria-label="Ask about this page"
+      disabled={start.isPending}
+      onClick={() => start.mutate({ journalDate: date }, { onSuccess: ({ id }) => navigate(`/ask/${id}`) })}
+    >
+      <AskIcon />
+      <span>Ask</span>
+    </button>
+  );
 }
 
-function LinePair({ line, date, onFrenchFocus }: { line: JournalLine; date: string; onFrenchFocus: (el: HTMLInputElement | null) => void }) {
+/**
+ * The corrected French, each fix marked where it sits: red and wavy until
+ * opened, then a quiet dotted line. A fix that can't be placed gets its mark
+ * after the sentence, so every fix can be reached from the page.
+ */
+function MarkedFrench({
+  line,
+  opened,
+  current,
+  onShow,
+}: {
+  line: JournalLine;
+  opened: ReadonlySet<string>;
+  current: number | null;
+  onShow: (index: number) => void;
+}) {
+  const fixes = line.correction!.fixes;
+  const { segments, unplaced } = markSegments(line.french ?? "", fixes, (f) => f.right);
+  const mark = (index: number, text: string | null, key: string) => {
+    const fix = fixes[index]!;
+    const seen = opened.has(fixKey(line.id, index, fix));
+    const cls = [s.mark, seen ? s.markSeen : "", current === index ? s.markOpen : ""].join(" ");
+    const label = `Fix ${index + 1} of ${fixes.length}${fix.kind ? `, ${KIND_LABELS[fix.kind].toLowerCase()}` : ""}${seen ? "" : ", not opened yet"}`;
+    return (
+      <button key={key} type="button" className={cls} onClick={() => onShow(index)} aria-label={text ? `${text}: ${label}` : label} lang="fr">
+        {text}
+        <span className={s.markNo} aria-hidden="true">
+          {index + 1}
+        </span>
+      </button>
+    );
+  };
+  return (
+    <>
+      {segments.map((seg, i) => (seg.fix === null ? <span key={i}>{seg.text}</span> : mark(seg.fix, seg.text, `m${i}`)))}
+      {unplaced.map((index) => (
+        <span key={`u${index}`}> {mark(index, null, `u${index}`)}</span>
+      ))}
+    </>
+  );
+}
+
+function LinePair({
+  line,
+  date,
+  onFrenchFocus,
+  opened,
+  current,
+  onShow,
+}: {
+  line: JournalLine;
+  date: string;
+  onFrenchFocus: (el: HTMLInputElement | null) => void;
+  opened: ReadonlySet<string>;
+  current: number | null;
+  onShow: (index: number) => void;
+}) {
   const undo = useUndoWord(date);
   const edit = useEditLine(date);
   const c = line.correction;
   const awaitingAttempt = line.mode === "hint" && line.french === null;
   const fixed = !!c && c.fixes.length > 0;
+  const clean = !awaitingAttempt && !fixed && line.mode !== "reveal" && !!line.french;
+  const tone = fixed ? s.pairFixed : clean ? s.pairClean : "";
 
   return (
-    <div className={s.pair}>
+    <div className={`${s.pair} ${tone}`}>
       <p className={s.en}>{line.english}</p>
       {line.hint ? <p className={s.hint}>Hint: {line.hint}</p> : null}
       {awaitingAttempt ? (
@@ -197,14 +300,25 @@ function LinePair({ line, date, onFrenchFocus }: { line: JournalLine; date: stri
           onSubmit={(attempt) => edit.mutate({ id: line.id, attempt })}
         />
       ) : line.french ? (
-        <p className={`${s.fr} ${fixed ? "" : s.frRight}`} lang="fr">
-          {fixed && line.attempt ? <Corrected attempt={line.attempt} fixes={c.fixes} /> : line.french}
+        <p className={s.fr} lang="fr">
+          {fixed ? (
+            <MarkedFrench line={line} opened={opened} current={current} onShow={onShow} />
+          ) : (
+            <>
+              {line.french}
+              {clean ? (
+                <span className={s.check} role="img" aria-label="Nothing to fix">
+                  ✓
+                </span>
+              ) : null}
+            </>
+          )}
         </p>
       ) : null}
-      {c?.explanation ? <p className={s.why}>{c.explanation}</p> : null}
-      {!awaitingAttempt ? (
+      {/* Fixed lines keep their words-added note in the sheet; the rest say it here. */}
+      {!awaitingAttempt && !fixed && (line.mode === "reveal" || (c?.added.length ?? 0) > 0) ? (
         <p className={s.note}>
-          {line.mode === "reveal" ? "Shown" : fixed ? `${c.fixes.length} ${c.fixes.length === 1 ? "fix" : "fixes"}` : "Yours · nothing to fix"}
+          {line.mode === "reveal" ? "Shown" : "Yours"}
           {c?.added.map((a) => (
             <span key={a.wordId}>
               {" · "}

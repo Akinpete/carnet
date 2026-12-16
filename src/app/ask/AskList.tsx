@@ -5,7 +5,7 @@ import { Link, useNavigate } from "react-router";
 import type { AskChatSummary } from "../../shared/ask.ts";
 import { ApiError } from "../lib/api.ts";
 import { useAskIndex, useStartChat } from "../lib/ask.ts";
-import { frenchDayLabel } from "../lib/dates.ts";
+import { frenchDayLabel, frenchLongDay } from "../lib/dates.ts";
 import { useMe } from "../lib/session.ts";
 import s from "./Ask.module.css";
 
@@ -91,7 +91,13 @@ export default function AskList() {
                         </span>
                         {c.preview ? <span className={s.chatPreview}>{c.preview.replace(/\*/g, "")}</span> : null}
                         {c.origin !== "free" ? (
-                          <span className={s.originTag}>{c.origin === "missed" ? "From a missed card" : "From a card you got right"}</span>
+                          <span className={s.originTag}>
+                            {c.origin === "journal" && c.journalDate
+                              ? `From your journal · ${frenchLongDay(c.journalDate)}`
+                              : c.origin === "missed"
+                                ? "From a missed card"
+                                : "From a card you got right"}
+                          </span>
                         ) : null}
                       </Link>
                     </li>

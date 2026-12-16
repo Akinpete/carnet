@@ -152,8 +152,15 @@ export type SpeakingStats = {
   }[];
 };
 
-/** One fix inside a journal attempt: the wrong words, struck through, and what replaces them. */
-export type JournalFix = { wrong: string; right: string };
+/** What kind of mistake a journal fix is, for the tag on the fix sheet. */
+export const FIX_KINDS = ["tense", "form", "agreement", "gender", "spelling", "word", "order", "missing"] as const;
+export type FixKind = (typeof FIX_KINDS)[number];
+
+/**
+ * One fix inside a journal attempt: the wrong words and what replaces them.
+ * `kind` and `why` came in after M7 (lines corrected before have neither).
+ */
+export type JournalFix = { wrong: string; right: string; kind?: FixKind | null; why?: string | null };
 
 export type JournalCorrection = {
   fixes: JournalFix[];

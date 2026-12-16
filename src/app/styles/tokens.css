@@ -36,6 +36,8 @@
   --amber: #8a5a12; /* corrections, struggle, needs review */
   --strike: #a8633c; /* struck-out wrong form */
   --good: #3f6b50;
+  --fix-mark: #c4453a; /* the journal's wavy fix mark: the only red in Carnet (owner, 2026-12-16) */
+  --fix-mark-tint: rgb(196 69 58 / 0.12); /* the fix open in the sheet */
 
   /* Type */
   --font-display: "Instrument Serif", Georgia, serif;
@@ -83,5 +85,7 @@
     --amber: #d9a55b; /* provisional: #8a5a12 is too dark on this ground */
     --strike: #d48a62; /* provisional */
     --good: #7fb08f; /* provisional */
+    --fix-mark: #f0766a;
+    --fix-mark-tint: rgb(240 118 106 / 0.16);
   }
 }

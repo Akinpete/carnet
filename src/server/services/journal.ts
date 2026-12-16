@@ -7,7 +7,7 @@ import type { BatchItem } from "drizzle-orm/batch";
 import { z } from "zod";
 import { POS, userWords, users, words } from "../../db/schema.sqlite.ts";
 import { stripAccents } from "../../shared/cards.ts";
-import type { JournalCorrection, JournalFix } from "../../shared/types.ts";
+import { FIX_KINDS, type JournalCorrection, type JournalFix } from "../../shared/types.ts";
 import type { Ctx } from "../ctx.ts";
 import { addDays, todayIn } from "../lib/dates.ts";
 import { enrichMany, itemKey, orNull, type Item } from "./enrich.ts";
@@ -15,10 +15,10 @@ import { NEW_WORD } from "./scheduler.ts";
 
 export const CORRECT_SYSTEM = `You correct one line of an English-speaking beginner's French diary. You get JSON: the English line they meant ("english") and their French attempt ("attempt"). Reply with JSON only:
 
-{"french": ..., "fixes": [{"wrong": ..., "right": ...}], "explanation": ..., "learn": [{"lemma": ..., "pos": ...}]}
+{"french": ..., "fixes": [{"wrong": ..., "right": ..., "kind": ..., "why": ...}], "explanation": ..., "learn": [{"lemma": ..., "pos": ...}]}
 
 "french": their attempt with only its mistakes fixed. Keep their words and their sentence wherever they are correct French, even if you'd have said it differently. If nothing is wrong, it is exactly their attempt.
-"fixes": each mistake, at most three, in the order they appear: "wrong" is the words copied exactly from the attempt (as short as possible: one to three words), "right" is what replaces them. A missing word is a fix of the word next to it. Empty when nothing is wrong. Never list a change of style or a synonym: only real mistakes.
+"fixes": each mistake, at most three, in the order they appear: "wrong" is the words copied exactly from the attempt (as short as possible: one to three words), "right" is what replaces them. A missing word is a fix of the word next to it. Empty when nothing is wrong. Never list a change of style or a synonym: only real mistakes. "kind" is one of tense (wrong tense or auxiliary), form (wrong conjugation or word form), agreement, gender, spelling (including accents and apostrophes), word (wrong word or meaning), order (word order), missing (a word left out). "why" is one short sentence to the learner, second person, plain, no exclamation marks: the mechanism behind this fix, in terms of this sentence.
 "explanation": null when there are no fixes. Otherwise one or two short sentences to the learner, second person, plain, no exclamation marks, about the most important fix: the mechanism (why the right form is right, in terms of this sentence), not the name of a rule.
 "learn": the words this line shows they don't know yet, at most two: a French word they replaced with English or left out, or a word they used with the wrong meaning. Not words that only had a form or spelling mistake. Each as "lemma" (dictionary form; nouns with their article) and "pos" (noun, verb, adj, adv, pron, other). Usually empty.
 Judge meaning first: if the attempt says something different from the English, fix the words that change the meaning.
@@ -42,7 +42,18 @@ const learnList = z.array(z.unknown()).nullish();
 
 export const correctReply = z.object({
   french: z.string().trim().min(1).max(600),
-  fixes: z.array(z.object({ wrong: z.string().trim().min(1).max(120), right: z.string().trim().max(160) })).max(6).nullish(),
+  fixes: z
+    .array(
+      z.object({
+        wrong: z.string().trim().min(1).max(120),
+        right: z.string().trim().max(160),
+        // A kind outside the set, or a missing why, never costs the fix itself.
+        kind: z.enum(FIX_KINDS).nullish().catch(null),
+        why: orNull(z.string().max(300)).catch(null),
+      }),
+    )
+    .max(6)
+    .nullish(),
   explanation: orNull(z.string().max(600)),
   learn: learnList,
 });
@@ -95,11 +106,11 @@ export async function correctLine(ctx: Ctx, english: string, attempt: string, fo
     system: CORRECT_SYSTEM,
     user: JSON.stringify(focus ? { english, attempt, focus } : { english, attempt }),
     schema: correctReply,
-    maxTokens: 600,
+    maxTokens: 900,
     timeoutMs: 15_000,
     noCache: true,
   });
-  const fixes = placeableFixes(attempt, reply.fixes ?? []);
+  const fixes = placeableFixes(attempt, reply.fixes ?? []).map((f) => ({ wrong: f.wrong, right: f.right, kind: f.kind ?? null, why: f.why?.trim() || null }));
   return {
     // No fix we can show means nothing to correct: keep their words exactly.
     french: fixes.length === 0 ? attempt : reply.french,

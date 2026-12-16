@@ -2,13 +2,14 @@
 // the card it came from, the conversation, chips and a composer. Used as its
 // own screen, and inside the session player, which keeps its card underneath.
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { useNavigate, useParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
 import type { AskChat, AskContext, AskMessage } from "../../shared/ask.ts";
 import { Button } from "../components/Button.tsx";
 import { MicIcon } from "../components/icons.tsx";
 import { Sheet } from "../components/Sheet.tsx";
 import { ApiError } from "../lib/api.ts";
 import { useAskChat, useDeleteChat, useSend } from "../lib/ask.ts";
+import { frenchLongDay } from "../lib/dates.ts";
 import { useSpeech } from "../lib/speech.ts";
 import s from "./Ask.module.css";
 import { Block, Prose } from "./Blocks.tsx";
@@ -44,6 +45,8 @@ type Props = {
 
 export function Thread({ chatId, onBack }: Props) {
   const navigate = useNavigate();
+  // "Ask about this" on a journal fix arrives with its question written, not sent.
+  const prefill = (useLocation().state as { draft?: unknown } | null)?.draft;
   const chat = useAskChat(chatId);
   const { pending, send, dismiss } = useSend(chatId);
   const remove = useDeleteChat();
@@ -75,7 +78,14 @@ export function Thread({ chatId, onBack }: Props) {
   }
 
   const chips = pending ? [] : c.starters;
-  const meta = `${time(c.createdAt)} · ${c.context ? (c.origin === "missed" ? "from a missed card" : "from a card you got right") : "a free question"}${messages.length ? ` · ${messages.length} messages` : ""}`;
+  const from = c.context
+    ? c.origin === "missed"
+      ? "from a missed card"
+      : "from a card you got right"
+    : c.journalDate
+      ? "from your journal"
+      : "a free question";
+  const meta = `${time(c.createdAt)} · ${from}${messages.length ? ` · ${messages.length} messages` : ""}`;
 
   return (
     <div className={s.thread}>
@@ -99,14 +109,16 @@ export function Thread({ chatId, onBack }: Props) {
           ) : null}
         </header>
 
-        {c.context ? <CardBox chat={c} /> : null}
+        {c.context ? <CardBox chat={c} /> : c.journalDate ? <JournalBox chat={c} /> : null}
 
         <div className={s.messages} ref={scroller} aria-live="polite">
           {messages.length === 0 && !pending ? (
             <p className={s.hint}>
               {c.context
                 ? "Ask anything about this card: why, how it's used, or to be quizzed on it."
-                : "Ask anything in French: a word, a rule, how to say something."}
+                : c.journalDate
+                  ? "Ask anything about this page: a fix, why it's wrong, or to be quizzed on your mistakes."
+                  : "Ask anything in French: a word, a rule, how to say something."}
             </p>
           ) : null}
           {messages.map((m) => (
@@ -134,7 +146,13 @@ export function Thread({ chatId, onBack }: Props) {
           ) : null}
         </div>
 
-        <Composer chips={chips} disabled={!!pending && !pending.error} onSend={(t) => void send(t)} context={!!c.context} />
+        <Composer
+          chips={chips}
+          disabled={!!pending && !pending.error}
+          onSend={(t) => void send(t)}
+          placeholder={c.context ? "Ask about this card" : c.journalDate ? "Ask about this page" : "Ask anything in French"}
+          initial={messages.length === 0 && typeof prefill === "string" ? prefill.slice(0, 1000) : ""}
+        />
       </div>
 
       <aside className={s.aside} aria-label="What the AI can see">
@@ -208,6 +226,47 @@ function CardBox({ chat }: { chat: AskChat }) {
   );
 }
 
+/** Phones: the journal page this chat is about, with the way back to it. */
+function JournalBox({ chat }: { chat: AskChat }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={s.cardBoxWrap}>
+      <div className={s.cardBox}>
+        <button type="button" className={s.cardBoxToggle} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+          <span className={s.monoAmber}>The page this came from</span>
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true" className={open ? s.flip : ""}>
+            <path d="M4 6.5 8 10.5l4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+        <JournalSummary chat={chat} />
+        {open ? (
+          <div className={s.cardBoxMore}>
+            <SeeDetails chat={chat} />
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function JournalSummary({ chat }: { chat: AskChat }) {
+  const j = chat.journal;
+  const date = chat.journalDate!;
+  return (
+    <p className={s.cardLine}>
+      <Link to={`/journal/${date}`} className={s.cardWord}>
+        {frenchLongDay(date)}
+      </Link>
+      {j ? (
+        <span className={s.faint}>
+          {" "}
+          · {j.lines} {j.lines === 1 ? "line" : "lines"} · {j.fixes} {j.fixes === 1 ? "fix" : "fixes"}
+        </span>
+      ) : null}
+    </p>
+  );
+}
+
 function CardSummary({ x }: { x: AskContext }) {
   return (
     <>
@@ -269,6 +328,11 @@ function SeeDetails({ chat }: { chat: AskChat }) {
             </p>
           ) : null}
         </>
+      ) : chat.journalDate ? (
+        <p className={s.panelText}>
+          Your journal page for {frenchLongDay(chat.journalDate)}: every line in English, the French you wrote, the corrected French and each fix. It's read
+          again with each message, so new lines count. It goes only to this chat, never into a shared cache.
+        </p>
       ) : (
         <p className={s.panelText}>A free question: the AI sees your messages, your grammar stage and the pool words below.</p>
       )}
@@ -313,6 +377,10 @@ function SeePanel({ chat }: { chat: AskChat }) {
           <div className={s.panelSummary}>
             <CardSummary x={chat.context} />
           </div>
+        ) : chat.journalDate ? (
+          <div className={s.panelSummary}>
+            <JournalSummary chat={chat} />
+          </div>
         ) : null}
         <SeeDetails chat={chat} />
       </div>
@@ -320,8 +388,20 @@ function SeePanel({ chat }: { chat: AskChat }) {
   );
 }
 
-function Composer({ chips, disabled, onSend, context }: { chips: string[]; disabled: boolean; onSend: (text: string) => void; context: boolean }) {
-  const [draft, setDraft] = useState("");
+function Composer({
+  chips,
+  disabled,
+  onSend,
+  placeholder,
+  initial,
+}: {
+  chips: string[];
+  disabled: boolean;
+  onSend: (text: string) => void;
+  placeholder: string;
+  initial: string;
+}) {
+  const [draft, setDraft] = useState(initial);
   const speech = useSpeech("any");
   const field = useRef<HTMLTextAreaElement>(null);
   const listening = speech.state === "listening";
@@ -370,7 +450,7 @@ function Composer({ chips, disabled, onSend, context }: { chips: string[]; disab
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={onKey}
-            placeholder={context ? "Ask about this card" : "Ask anything in French"}
+            placeholder={placeholder}
             aria-label="Your question"
             maxLength={1000}
           />

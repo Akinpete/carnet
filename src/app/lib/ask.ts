@@ -21,10 +21,10 @@ export function useAskChat(id: string) {
   });
 }
 
-/** A chat about an answered card (reopened if it exists), or a free one. */
+/** A chat about an answered card or a journal page (reopened if it exists), or a free one. */
 export function useStartChat() {
   return useMutation({
-    mutationFn: async (from: { sessionId: string; wordId: string } | null) => {
+    mutationFn: async (from: { sessionId: string; wordId: string } | { journalDate: string } | null) => {
       const json = from ?? {};
       try {
         return await unwrap(api.ask.chats.$post({ json }, key()));

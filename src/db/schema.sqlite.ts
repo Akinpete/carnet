@@ -215,7 +215,7 @@ export const curriculumState = sqliteTable("curriculum_state", {
 });
 
 // Ask (M6): a chat, from a card or free, and its messages.
-export const ASK_ORIGINS = ["missed", "passed", "free"] as const;
+export const ASK_ORIGINS = ["missed", "passed", "free", "journal"] as const;
 
 export const askChats = sqliteTable(
   "ask_chats",
@@ -231,6 +231,8 @@ export const askChats = sqliteTable(
     wordId: text("word_id"),
     /** What the model is shown about the card, assembled by the server and frozen. */
     context: json<AskContext>("context"),
+    /** A chat about a journal page: that day (YYYY-MM-DD). The page is read fresh for every message. */
+    journalDate: text("journal_date"),
     /** The day it started, in the learner's time zone: chats are listed by day. */
     day: text("day").notNull(),
     preview: text("preview"),
@@ -238,7 +240,7 @@ export const askChats = sqliteTable(
     createdAt: timestampMs("created_at").notNull(),
     updatedAt: timestampMs("updated_at").notNull(),
   },
-  (t) => [index("ask_user_updated").on(t.userId, t.updatedAt), index("ask_user_card").on(t.userId, t.sessionId, t.wordId)],
+  (t) => [index("ask_user_updated").on(t.userId, t.updatedAt), index("ask_user_card").on(t.userId, t.sessionId, t.wordId), index("ask_user_journal").on(t.userId, t.journalDate)],
 );
 
 export const ASK_ROLES = ["learner", "carnet"] as const;
