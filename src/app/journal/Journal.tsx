@@ -25,24 +25,57 @@ const MODES: { mode: Mode; label: string }[] = [
   { mode: "reveal", label: "Show me" },
 ];
 
-/** On a phone the keyboard shrinks the visual viewport: size the page to what's left. */
-function useVisualViewport(ref: React.RefObject<HTMLElement | null>) {
+/**
+ * On a phone the keyboard covers the page instead of shrinking it (iOS Safari
+ * only scrolls the window, and the journal is a fixed layer with its own
+ * scroll area). So: size the page to the visible part, and whenever that part
+ * or the page's scroll area changes size (keyboard, accent row), scroll the
+ * line being typed back into view, two rules clear of the bottom.
+ */
+function useVisualViewport(ref: React.RefObject<HTMLElement | null>, scroller: React.RefObject<HTMLElement | null>) {
   useEffect(() => {
     const vv = window.visualViewport;
     const el = ref.current;
-    if (!vv || !el) return;
+    const box = scroller.current;
+    if (!el) return;
+
+    const keepTypingVisible = () => {
+      const field = document.activeElement;
+      if (!box || !(field instanceof HTMLInputElement) || !box.contains(field)) return;
+      const rule = parseFloat(getComputedStyle(el).getPropertyValue("--rule")) || 32;
+      const f = field.getBoundingClientRect();
+      const b = box.getBoundingClientRect();
+      const bottom = b.bottom - rule * 2;
+      const top = b.top + rule;
+      if (f.bottom > bottom) box.scrollTop += f.bottom - bottom;
+      else if (f.top < top) box.scrollTop -= top - f.top;
+    };
     const fit = () => {
-      el.style.setProperty("--vvh", `${vv.height}px`);
-      el.style.setProperty("--vvt", `${vv.offsetTop}px`);
+      if (vv) {
+        el.style.setProperty("--vvh", `${vv.height}px`);
+        el.style.setProperty("--vvt", `${vv.offsetTop}px`);
+      }
+      requestAnimationFrame(keepTypingVisible);
     };
+    // The keyboard animates in after focus: check again once it has settled.
+    const onFocus = () => {
+      requestAnimationFrame(keepTypingVisible);
+      window.setTimeout(keepTypingVisible, 350);
+    };
+
     fit();
-    vv.addEventListener("resize", fit);
-    vv.addEventListener("scroll", fit);
+    vv?.addEventListener("resize", fit);
+    vv?.addEventListener("scroll", fit);
+    el.addEventListener("focusin", onFocus);
+    const watch = box ? new ResizeObserver(() => requestAnimationFrame(keepTypingVisible)) : null;
+    if (box) watch?.observe(box);
     return () => {
-      vv.removeEventListener("resize", fit);
-      vv.removeEventListener("scroll", fit);
+      vv?.removeEventListener("resize", fit);
+      vv?.removeEventListener("scroll", fit);
+      el.removeEventListener("focusin", onFocus);
+      watch?.disconnect();
     };
-  }, [ref]);
+  }, [ref, scroller]);
 }
 
 export default function Journal() {
@@ -55,7 +88,8 @@ export default function Journal() {
   const [mode, setMode] = useState<Mode>("attempt");
   const [frenchFocus, setFrenchFocus] = useState<HTMLInputElement | null>(null);
   const shell = useRef<HTMLDivElement>(null);
-  useVisualViewport(shell);
+  const scroller = useRef<HTMLDivElement>(null);
+  useVisualViewport(shell, scroller);
   const undo = useUndoWord(date);
   // The fix open in the sheet, and the fixes opened before (on this device).
   const [open, setOpen] = useState<{ lineId: string; index: number | null } | null>(null);
@@ -109,7 +143,7 @@ export default function Journal() {
           <ModeSwitch mode={mode} onChange={setMode} className={s.modesDesktop} />
         </div>
 
-        <div className={s.scroll}>
+        <div className={s.scroll} ref={scroller}>
           <div className={s.page}>
             {lines.map((line) => (
               <Fragment key={line.id}>

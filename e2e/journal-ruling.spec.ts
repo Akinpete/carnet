@@ -105,3 +105,41 @@ test("a fix mark opens its sheet, steps through the line's fixes, and quiets onc
   // Opened: the mark no longer says so, and focus came back to the page.
   await expect(page.getByRole("button", { name: /^essayé: Fix 1 of 2, form$/ })).toBeFocused();
 });
+
+test("the line being typed stays in view when the keyboard takes the bottom of the screen", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "the keyboard is a phone matter");
+  await fakeApi(page);
+  // A long page, so the next line starts below the fold.
+  const many = Array.from({ length: 12 }, (_, i) =>
+    line({ position: i, english: `Line ${i + 1} of a long day.`, french: `Ligne ${i + 1}.`, attempt: `Ligne ${i + 1}.` }),
+  );
+  await page.route(`**/api/journal/${DATE}`, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ date: DATE, lines: many }) }));
+  await page.goto(`/journal/${DATE}`);
+  const field = page.getByLabel("Your next line, in English");
+  await field.focus();
+  // What the keyboard does to the visible area: about 300px gone from the bottom.
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: size.width, height: size.height - 300 });
+  await expect
+    .poll(async () => {
+      const box = await field.boundingBox();
+      const dock = await page.locator('[class*="dock"]').first().boundingBox();
+      return box && dock ? box.y + box.height <= dock.y : false;
+    })
+    .toBe(true);
+});
+
+test("a screen whose code is gone after a deploy reloads once, then says so plainly", async ({ page }) => {
+  await fakeApi(page);
+  // The tab's build asks for a journal chunk the new deploy removed.
+  await page.route(/\/assets\/Journal-[\w-]+\.js$/, (r) => r.fulfill({ status: 404, contentType: "application/json", body: "{}" }));
+  let loads = 0;
+  page.on("load", () => loads++);
+  await page.goto("/");
+  await page.evaluate(() => window.history.pushState({}, "", `/journal/2026-12-08`));
+  await page.goto(`/journal/2026-12-08`);
+  await expect(page.getByRole("heading", { name: "Carnet has been updated." })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Reload" })).toBeVisible();
+  await expect(page.getByText(/MIME|dynamically imported|stack/i)).toHaveCount(0);
+  expect(loads).toBeLessThanOrEqual(3); // the visit, the journal, one reload: never a loop
+});

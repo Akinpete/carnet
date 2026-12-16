@@ -1,5 +1,6 @@
 // Cloudflare entry: builds Ctx from bindings. The only file that knows the
-// platform. Static assets are served before this runs; only /api/* reaches it.
+// platform. Static assets are served before this runs; /api/* and requests for files that
+// don't exist reach it (the app answers 404 for anything off /api).
 import { tatoebaClips } from "../server/services/tatoeba.ts";
 import { drizzle } from "drizzle-orm/d1";
 import * as schema from "../db/schema.sqlite.ts";

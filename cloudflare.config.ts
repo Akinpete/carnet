@@ -7,9 +7,13 @@ export default defineConfig({
     compatibilityDate: "2026-11-01",
     compatibilityFlags: ["nodejs_compat"],
     entrypoint,
+    // Assets first. Page navigations that match no file get index.html (the SPA);
+    // any other request that matches no file (/api/*, or a JS chunk an old tab
+    // asks for after a deploy) reaches the Worker, which answers 404 off /api.
+    // No runWorkerFirst list: a list turns off the navigation check, and then a
+    // missing chunk came back as index.html ("not a valid JavaScript MIME type").
     assets: {
       notFoundHandling: "single-page-application",
-      runWorkerFirst: ["/api/*"],
     },
     env: {
       DB: bindings.d1({ name: "carnet", id: "71d31d68-1292-43cd-9cf4-2452e44be56f" }),

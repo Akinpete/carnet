@@ -1,0 +1,33 @@
+.screen {
+  min-height: 100dvh;
+  padding: calc(env(safe-area-inset-top) + 56px) var(--gutter) 32px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
+  max-width: 480px;
+  margin: 0 auto;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.title {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 32px;
+  line-height: 1.15;
+}
+
+.line {
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--ink-muted);
+}
+
+.home {
+  min-height: var(--touch);
+  display: inline-flex;
+  align-items: center;
+  font-size: 15px;
+  color: var(--accent);
+}

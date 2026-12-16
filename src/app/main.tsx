@@ -11,8 +11,10 @@ import "./styles/base.css";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { lazy, StrictMode, Suspense, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { createBrowserRouter, Navigate, RouterProvider } from "react-router";
+import { createBrowserRouter, Navigate, RouterProvider, type RouteObject } from "react-router";
+import { AppError } from "./components/AppError.tsx";
 import { Shell } from "./components/Shell.tsx";
+import { installStaleBuildRecovery } from "./lib/staleBuild.ts";
 import { ToastProvider } from "./components/Toast.tsx";
 import { useMe } from "./lib/session.ts";
 import { Login, Signup } from "./routes/Auth.tsx";
@@ -51,7 +53,7 @@ function PublicOnly({ children }: { children: ReactNode }) {
   return children;
 }
 
-const router = createBrowserRouter([
+const routes: RouteObject[] = [
   { path: "/login", element: <PublicOnly><Login /></PublicOnly> },
   { path: "/signup", element: <PublicOnly><Signup /></PublicOnly> },
   // The session player takes the whole screen: no tab bar, one exit.
@@ -83,7 +85,13 @@ const router = createBrowserRouter([
     ],
   },
   { path: "*", element: <Navigate to="/" replace /> },
-]);
+];
+
+// Every screen falls back to Carnet's error screen, never the router's default.
+const router = createBrowserRouter(routes.map((r) => ({ ...r, errorElement: <AppError /> })) as RouteObject[]);
+
+// A tab left open across a deploy reloads once onto the new build instead of crashing.
+installStaleBuildRecovery();
 
 const queryClient = new QueryClient();
 
