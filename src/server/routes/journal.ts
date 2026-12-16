@@ -91,7 +91,7 @@ async function produce(ctx: Ctx, userId: string, english: string, mode: JournalL
     french: result.french,
     attempt,
     hint: undefined,
-    correction: { fixes: result.fixes, explanation: result.explanation, added } satisfies JournalCorrection,
+    correction: { fixes: result.fixes, explanation: result.explanation, added, left: result.left } satisfies JournalCorrection,
     writes,
   };
 }
@@ -121,7 +121,7 @@ export const journalRoutes = new Hono<AppEnv>()
     for (const r of rows) {
       const d = days.get(r.date) ?? { date: r.date, lines: 0, fixes: 0 };
       d.lines += 1;
-      d.fixes += r.correction?.fixes.length ?? 0;
+      d.fixes += (r.correction?.fixes.length ?? 0) + (r.correction?.left ? 1 : 0);
       days.set(r.date, d);
     }
     return c.json({ days: [...days.values()] } satisfies JournalIndex, 200);

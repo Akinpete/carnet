@@ -143,3 +143,49 @@ test("a screen whose code is gone after a deploy reloads once, then says so plai
   await expect(page.getByText(/MIME|dynamically imported|stack/i)).toHaveCount(0);
   expect(loads).toBeLessThanOrEqual(3); // the visit, the journal, one reload: never a loop
 });
+
+test("a long line wraps onto the rules as it's typed, and the English stays in sight for the French", async ({ page }) => {
+  await fakeApi(page);
+  await page.goto(`/journal/${DATE}`);
+  const english = page.getByLabel("Your next line, in English");
+  const long =
+    "I slept late today. I remember still being awake by 2am. Me and my flatmates were all gisting. We are three in the house.";
+  await english.fill(long);
+  const rule = await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('[class*="page"]')!).getPropertyValue("--rule")));
+  const fits = (el: HTMLTextAreaElement) => ({ height: el.getBoundingClientRect().height, sideways: el.scrollWidth > el.clientWidth + 1, hidden: el.scrollHeight > el.clientHeight + 1 });
+  const en = await english.evaluate(fits);
+  expect(en.sideways).toBe(false);
+  expect(en.hidden).toBe(false);
+  expect(en.height).toBeGreaterThanOrEqual(rule * 2);
+  expect(en.height % rule).toBeCloseTo(0, 5);
+
+  await english.press("Enter");
+  const french = page.locator("#fr-next");
+  await expect(french).toBeFocused();
+  await french.fill("J'ai dormi tard aujourd'hui. Je me souviens d'être encore réveillé à deux heures du matin.");
+  const fr = await french.evaluate(fits);
+  expect(fr.sideways).toBe(false);
+  expect(fr.hidden).toBe(false);
+  expect(fr.height % rule).toBeCloseTo(0, 5);
+  // The English, all of it, is still on screen above the French.
+  await expect(english).toBeInViewport({ ratio: 1 });
+  await expect(english).toHaveValue(long);
+});
+
+test("what wasn't translated ends the line, marked, and its sheet says what was left out", async ({ page }) => {
+  await fakeApi(page);
+  const left = line({
+    position: 0,
+    english: "I slept late. I remember still being awake at 2am.",
+    attempt: "Je me suis couché tard.",
+    french: "Je me suis couché tard. Je me souviens d'être encore réveillé à deux heures.",
+    correction: { fixes: [], explanation: null, added: [], left: { english: "I remember still being awake at 2am.", french: "Je me souviens d'être encore réveillé à deux heures." } },
+  });
+  await page.route(`**/api/journal/${DATE}`, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ date: DATE, lines: [left] }) }));
+  await page.goto(`/journal/${DATE}`);
+  await page.getByRole("button", { name: /Fix 1 of 1, left out, not opened yet$/ }).click();
+  const sheet = page.getByRole("dialog", { name: "Fix 1 of 1" });
+  await expect(sheet.getByText("Left out", { exact: true })).toBeVisible();
+  await expect(sheet.getByText("I remember still being awake at 2am.")).toBeVisible();
+  await expect(sheet.getByText("You didn't write")).toBeVisible();
+});

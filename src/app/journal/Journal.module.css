@@ -375,7 +375,8 @@
   display: none;
 }
 
-/* Inputs styled to the rule: no box, no padding, exactly one row tall. */
+/* Fields styled to the rule: no box, no padding. They wrap like the written
+   lines and grow a whole rule at a time (useAutoGrow), never sideways. */
 .enInput,
 .frInput {
   display: block;
@@ -386,6 +387,10 @@
   border-radius: 0;
   background: transparent;
   outline: none;
+  resize: none;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .enInput::placeholder {
@@ -403,7 +408,7 @@
 
 .inputRow {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
 }
 

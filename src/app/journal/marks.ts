@@ -1,7 +1,8 @@
 // Journal fix marks (canvas Journal · B): where each fix sits in a line, and
 // which fixes the learner has opened. "Opened" is a per-device convenience,
 // kept in localStorage (owner, 2026-12-16).
-import type { FixKind, JournalFix } from "../../shared/types.ts";
+import type { FixKind, JournalCorrection, JournalFix } from "../../shared/types.ts";
+import { indexOfWords } from "../../shared/words.ts";
 
 export type Segment = { text: string; fix: number | null };
 
@@ -12,13 +13,12 @@ export type Segment = { text: string; fix: number | null };
  * the line still offers it, after the sentence.
  */
 export function markSegments(text: string, fixes: readonly JournalFix[], pick: (f: JournalFix) => string): { segments: Segment[]; unplaced: number[] } {
-  const lower = text.toLowerCase();
   const segments: Segment[] = [];
   const unplaced: number[] = [];
   let cursor = 0;
   fixes.forEach((f, i) => {
     const words = pick(f).trim();
-    const at = words ? lower.indexOf(words.toLowerCase(), cursor) : -1;
+    const at = indexOfWords(text, words, cursor);
     if (at === -1) {
       unplaced.push(i);
       return;
@@ -94,5 +94,15 @@ function safeStorage(): Storage | null {
   }
 }
 
+/** A fix as the page and the sheet show it; `leftOut` is the English the attempt skipped. */
+export type ShownFix = JournalFix & { leftOut?: string };
+
+/** A line's fixes in reading order, then what was left out (its French ends the corrected line). */
+export function fixesOf(c: JournalCorrection | null | undefined): ShownFix[] {
+  if (!c) return [];
+  return c.left ? [...c.fixes, { wrong: "", right: c.left.french, kind: "missing", why: null, leftOut: c.left.english }] : c.fixes;
+}
+
 /** The question "Ask about this" writes for the learner (they can change it before sending). */
-export const askAbout = (fix: JournalFix) => `Why « ${fix.right} » and not « ${fix.wrong} »?`;
+export const askAbout = (fix: ShownFix) =>
+  fix.leftOut ? `How would I say "${fix.leftOut}" in French?` : `Why « ${fix.right} » and not « ${fix.wrong} »?`;

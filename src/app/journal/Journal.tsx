@@ -4,7 +4,7 @@
 // No rich-text library: plain inputs styled to the rule.
 import { AskLink } from "../components/AskLink.tsx";
 import { AskIcon } from "../components/icons.tsx";
-import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import type { JournalLine } from "../../shared/types.ts";
 import { ApiError } from "../lib/api.ts";
@@ -15,7 +15,7 @@ import { useCurriculum } from "../lib/curriculum.ts";
 import { useMe } from "../lib/session.ts";
 import { useSpeech } from "../lib/speech.ts";
 import { FixSheet } from "./FixSheet.tsx";
-import { addOpened, fixKey, KIND_LABELS, loadOpened, markSegments, saveOpened } from "./marks.ts";
+import { addOpened, fixesOf, fixKey, KIND_LABELS, loadOpened, markSegments, saveOpened } from "./marks.ts";
 import s from "./Journal.module.css";
 
 type Mode = JournalLine["mode"];
@@ -24,6 +24,29 @@ const MODES: { mode: Mode; label: string }[] = [
   { mode: "hint", label: "Hint" },
   { mode: "reveal", label: "Show me" },
 ];
+
+/** A line is one line of the diary however long it is: pasted line breaks become spaces. */
+const oneLine = (t: string) => t.replace(/\s*\n+\s*/g, " ");
+
+/**
+ * A field that wraps onto the next rule instead of scrolling sideways: its
+ * height is always a whole number of rules, so the text stays on the ruling.
+ */
+function useAutoGrow(ref: React.RefObject<HTMLTextAreaElement | null>, value: string) {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const grow = () => {
+      const rule = parseFloat(getComputedStyle(el).lineHeight) || 32;
+      el.style.height = "0px";
+      el.style.height = `${Math.max(1, Math.round(el.scrollHeight / rule)) * rule}px`;
+    };
+    grow();
+    const watch = new ResizeObserver(grow);
+    watch.observe(el.parentElement ?? el);
+    return () => watch.disconnect();
+  }, [ref, value]);
+}
 
 /**
  * On a phone the keyboard covers the page instead of shrinking it (iOS Safari
@@ -41,14 +64,17 @@ function useVisualViewport(ref: React.RefObject<HTMLElement | null>, scroller: R
 
     const keepTypingVisible = () => {
       const field = document.activeElement;
-      if (!box || !(field instanceof HTMLInputElement) || !box.contains(field)) return;
+      if (!box || !(field instanceof HTMLTextAreaElement) || !box.contains(field)) return;
       const rule = parseFloat(getComputedStyle(el).getPropertyValue("--rule")) || 32;
       const f = field.getBoundingClientRect();
       const b = box.getBoundingClientRect();
       const bottom = b.bottom - rule * 2;
       const top = b.top + rule;
+      // Keep the whole pair in view when it fits, so the English stays readable above the French.
+      const pair = field.closest("[data-pair]")?.getBoundingClientRect();
+      const from = pair && f.bottom - pair.top <= bottom - top ? pair.top : f.top;
       if (f.bottom > bottom) box.scrollTop += f.bottom - bottom;
-      else if (f.top < top) box.scrollTop -= top - f.top;
+      else if (from < top) box.scrollTop -= top - from;
     };
     const fit = () => {
       if (vv) {
@@ -86,7 +112,7 @@ export default function Journal() {
   const day = useJournalDay(date);
   const curriculum = useCurriculum().data;
   const [mode, setMode] = useState<Mode>("attempt");
-  const [frenchFocus, setFrenchFocus] = useState<HTMLInputElement | null>(null);
+  const [frenchFocus, setFrenchFocus] = useState<HTMLTextAreaElement | null>(null);
   const shell = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   useVisualViewport(shell, scroller);
@@ -98,13 +124,13 @@ export default function Journal() {
 
   const lines = day.data?.lines ?? [];
   const openLine = open
-    ? lines.find((l) => l.id === open.lineId && (open.index === null ? !!l.correction : (l.correction?.fixes.length ?? 0) > open.index))
+    ? lines.find((l) => l.id === open.lineId && (open.index === null ? !!l.correction : fixesOf(l.correction).length > open.index))
     : undefined;
   const show = (lineId: string, index: number | null) => {
     const line = lines.find((l) => l.id === lineId);
     if (!line?.correction) return;
     if (index === null) return setOpen({ lineId, index });
-    const fix = line.correction.fixes[index];
+    const fix = fixesOf(line.correction)[index];
     if (!fix) return;
     setOpen({ lineId, index });
     setOpened((list) => {
@@ -113,7 +139,7 @@ export default function Journal() {
       return next;
     });
   };
-  const fixes = lines.reduce((n, l) => n + (l.correction?.fixes.length ?? 0), 0);
+  const fixes = lines.reduce((n, l) => n + fixesOf(l.correction).length, 0);
   const added = lines.reduce((n, l) => n + (l.correction?.added.filter((a) => a.isNew).length ?? 0), 0);
 
   return (
@@ -296,13 +322,14 @@ function MarkedFrench({
   current: number | null;
   onShow: (index: number) => void;
 }) {
-  const fixes = line.correction!.fixes;
+  const fixes = fixesOf(line.correction);
   const { segments, unplaced } = markSegments(line.french ?? "", fixes, (f) => f.right);
   const mark = (index: number, text: string | null, key: string) => {
     const fix = fixes[index]!;
     const seen = opened.has(fixKey(line.id, index, fix));
     const cls = [s.mark, seen ? s.markSeen : "", current === index ? s.markOpen : ""].join(" ");
-    const label = `Fix ${index + 1} of ${fixes.length}${fix.kind ? `, ${KIND_LABELS[fix.kind].toLowerCase()}` : ""}${seen ? "" : ", not opened yet"}`;
+    const kind = fix.leftOut ? "left out" : fix.kind ? KIND_LABELS[fix.kind].toLowerCase() : null;
+    const label = `Fix ${index + 1} of ${fixes.length}${kind ? `, ${kind}` : ""}${seen ? "" : ", not opened yet"}`;
     return (
       <button key={key} type="button" className={cls} onClick={() => onShow(index)} aria-label={text ? `${text}: ${label}` : label}>
         {text}
@@ -326,7 +353,7 @@ function MarkedFrench({
 function toneOf(line: JournalLine): "first" | "fixed" | "shown" | null {
   if (line.mode === "reveal") return "shown";
   if (!line.french) return null;
-  return (line.correction?.fixes.length ?? 0) > 0 ? "fixed" : "first";
+  return fixesOf(line.correction).length > 0 ? "fixed" : "first";
 }
 
 const TONE_CLASS = { first: s.toneFirst, fixed: s.toneFixed, shown: s.toneShown } as const;
@@ -342,7 +369,7 @@ function LinePair({
 }: {
   line: JournalLine;
   date: string;
-  onFrenchFocus: (el: HTMLInputElement | null) => void;
+  onFrenchFocus: (el: HTMLTextAreaElement | null) => void;
   opened: ReadonlySet<string>;
   current: number | null;
   /** A fix by its number, or null for the line's own notes (shown, or words it added). */
@@ -354,7 +381,7 @@ function LinePair({
   const added = line.correction?.added ?? [];
 
   return (
-    <div className={`${s.pair} ${tone ? TONE_CLASS[tone] : ""}`}>
+    <div className={`${s.pair} ${tone ? TONE_CLASS[tone] : ""}`} data-pair>
       <Row label="EN" text={s.en}>
         {line.english}
       </Row>
@@ -411,12 +438,13 @@ function FrenchInput({
   id: string;
   busy: boolean;
   error: Error | null;
-  onFocus: (el: HTMLInputElement | null) => void;
+  onFocus: (el: HTMLTextAreaElement | null) => void;
   onSubmit: (french: string) => void;
   autoFocus?: boolean;
 }) {
   const [text, setText] = useState("");
-  const ref = useRef<HTMLInputElement>(null);
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useAutoGrow(ref, text);
   const speech = useSpeech();
   useEffect(() => {
     if (speech.state === "done") setText((t) => (t ? `${t} ${speech.text}` : speech.text));
@@ -432,9 +460,10 @@ function FrenchInput({
           <label htmlFor={id} className="visually-hidden">
             Your French
           </label>
-          <input
+          <textarea
             id={id}
             ref={ref}
+            rows={1}
             className={s.frInput}
             lang="fr"
             translate="no"
@@ -446,10 +475,10 @@ function FrenchInput({
             placeholder={speech.state === "listening" ? "Listening…" : "Your French"}
             value={text}
             readOnly={busy}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => setText(oneLine(e.target.value))}
             onFocus={() => onFocus(ref.current)}
             onBlur={() => setText((t) => typeAccents(t))}
-            onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
+            onKeyDown={(e: KeyboardEvent<HTMLTextAreaElement>) => {
               if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                 e.preventDefault();
                 send();
@@ -498,14 +527,15 @@ function Composer({
 }: {
   date: string;
   mode: Mode;
-  onFrenchFocus: (el: HTMLInputElement | null) => void;
+  onFrenchFocus: (el: HTMLTextAreaElement | null) => void;
   /** The grammar stage's nudge, on an empty page. A suggestion: write whatever you like. */
   prompt?: string;
 }) {
   const add = useAddLine(date);
   const [english, setEnglish] = useState("");
   const [step, setStep] = useState<"english" | "french">("english");
-  const englishRef = useRef<HTMLInputElement>(null);
+  const englishRef = useRef<HTMLTextAreaElement>(null);
+  useAutoGrow(englishRef, english);
 
   const reset = () => {
     setEnglish("");
@@ -522,21 +552,22 @@ function Composer({
   };
 
   return (
-    <div className={s.pair}>
+    <div className={s.pair} data-pair>
       <Row label="EN" text={s.en} dim={!english && step === "english"}>
         <label htmlFor="en-next" className="visually-hidden">
           Your next line, in English
         </label>
-        <input
+        <textarea
           id="en-next"
           ref={englishRef}
+          rows={1}
           className={s.enInput}
           autoComplete="off"
           enterKeyHint={mode === "attempt" ? "next" : "send"}
           placeholder={prompt ?? (mode === "reveal" ? "Write the next line in English, then Enter to see it in French" : "Write the next line in English…")}
           value={english}
           readOnly={step === "french" || add.isPending}
-          onChange={(e) => setEnglish(e.target.value)}
+          onChange={(e) => setEnglish(oneLine(e.target.value))}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.nativeEvent.isComposing) {
               e.preventDefault();
@@ -564,12 +595,12 @@ function Composer({
 }
 
 /** Accents a touch keyboard doesn't offer, inserted where the caret is. */
-function AccentRow({ target }: { target: HTMLInputElement }) {
+function AccentRow({ target }: { target: HTMLTextAreaElement }) {
   const insert = (ch: string) => {
     const start = target.selectionStart ?? target.value.length;
     const end = target.selectionEnd ?? start;
     // Set through the native setter so React's onChange sees the new value.
-    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
     setter?.call(target, target.value.slice(0, start) + ch + target.value.slice(end));
     target.dispatchEvent(new Event("input", { bubbles: true }));
     target.setSelectionRange(start + ch.length, start + ch.length);

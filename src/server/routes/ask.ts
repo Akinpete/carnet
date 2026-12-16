@@ -55,7 +55,10 @@ const quizBody = z.object({
 
 type ChatRow = typeof askChats.$inferSelect;
 
-const summaryOfPage = (lines: { fixes: unknown[] }[]) => ({ lines: lines.length, fixes: lines.reduce((n, l) => n + l.fixes.length, 0) });
+const summaryOfPage = (lines: { fixes: unknown[]; leftOut: unknown }[]) => ({
+  lines: lines.length,
+  fixes: lines.reduce((n, l) => n + l.fixes.length + (l.leftOut ? 1 : 0), 0),
+});
 
 const summaryOf = (row: ChatRow): AskChatSummary => ({
   id: row.id,

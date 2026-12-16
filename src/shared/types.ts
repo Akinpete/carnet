@@ -168,6 +168,11 @@ export type JournalCorrection = {
   explanation: string | null;
   /** Words this line put in the pool (or pulled forward), for the note and the undo. */
   added: { wordId: string; lemma: string; isNew: boolean }[];
+  /**
+   * A part of the English the attempt didn't translate at all, and its French,
+   * which ends the corrected line (2026-12-16; older lines have none).
+   */
+  left?: { english: string; french: string } | null;
 };
 
 export type JournalLine = {

@@ -3,6 +3,7 @@
 // for every message.
 import { describe, expect, it } from "vitest";
 import { MARKER } from "../src/server/services/ask.ts";
+import { applyFixes, correctedLine, inReadingOrder } from "../src/server/services/journal.ts";
 import type { AskChat, AskIndex } from "../src/shared/ask.ts";
 import type { JournalLine } from "../src/shared/types.ts";
 import type { StreamRequest } from "../src/server/ai.ts";
@@ -27,6 +28,19 @@ function model(seen: StreamRequest[] = []) {
           explanation: "Se réveiller takes être in the past.",
           learn: [],
         };
+      }
+      if (attempt === "Je me suis couché tard.") {
+        return {
+          french: "Je me suis couché tard.",
+          fixes: [],
+          explanation: null,
+          left: { english: "I remember still being awake at 2am.", french: "Je me souviens d'être encore réveillé à deux heures." },
+          learn: [],
+        };
+      }
+      if (attempt === "J'ai faim. Je mange.") {
+        // The model wrongly lists as left out something the learner did write: ignored.
+        return { french: "J'ai faim. Je mange.", fixes: [], explanation: null, left: { english: "I eat.", french: "Je mange." }, learn: [] };
       }
       if (attempt === "Les trains sont annulé.") {
         return {
@@ -63,6 +77,27 @@ describe("journal fixes", () => {
     const other = await add(me, "The trains were cancelled.", "Les trains sont annulé.");
     expect(other.correction?.fixes).toEqual([{ wrong: "sont annulé", right: "ont été annulés", kind: null, why: null }]);
     expect(other.correction?.explanation).toBe("A cancellation that happened takes the passé composé.");
+  });
+});
+
+describe("left out", () => {
+  it("ends the corrected line with the French for what wasn't translated, and keeps it apart", async () => {
+    const me = await newLearner(model());
+    const line = await add(me, "I slept late. I remember still being awake at 2am.", "Je me suis couché tard.");
+    expect(line.french).toBe("Je me suis couché tard. Je me souviens d'être encore réveillé à deux heures.");
+    expect(line.correction).toMatchObject({
+      fixes: [],
+      left: { english: "I remember still being awake at 2am.", french: "Je me souviens d'être encore réveillé à deux heures." },
+    });
+    const index = await json<{ days: { date: string; fixes: number }[] }>(await me.call("/journal"));
+    expect(index.days).toMatchObject([{ date: DATE, fixes: 1 }]);
+  });
+
+  it("ignores a 'left out' the attempt already says", async () => {
+    const me = await newLearner(model());
+    const line = await add(me, "I'm hungry. I eat.", "J'ai faim. Je mange.");
+    expect(line.french).toBe("J'ai faim. Je mange.");
+    expect(line.correction?.left).toBeNull();
   });
 });
 
@@ -123,5 +158,44 @@ describe("ask from the journal", () => {
     const other = await newLearner(model());
     const res = await other.call("/ask/chats", { body: { journalDate: DATE } });
     expect(res.status).toBe(409);
+  });
+});
+
+describe("the corrected line is built from the fixes", () => {
+  it("applies each fix to what was written, in order, whatever the model's own sentence said", () => {
+    const fixes = [
+      { wrong: "Aujourdhui", right: "Aujourd'hui" },
+      { wrong: "je réveille", right: "je me suis réveillé" },
+    ];
+    expect(applyFixes("Aujourdhui, je réveille fatigué.", fixes)).toBe("Aujourd'hui, je me suis réveillé fatigué.");
+    expect(applyFixes("Je me suis couché en retard.", [{ wrong: "en retard", right: "tard" }])).toBe("Je me suis couché tard.");
+  });
+
+  it("closes the gap a deleted word leaves", () => {
+    expect(applyFixes("Je suis le allé.", [{ wrong: "le", right: "" }])).toBe("Je suis allé.");
+  });
+
+  it("numbers fixes in reading order even when the model lists them out of order", () => {
+    const sorted = inReadingOrder("Aujourdhui, je réveille fatigué.", [
+      { wrong: "je réveille", right: "je me suis réveillé" },
+      { wrong: "Aujourdhui", right: "Aujourd'hui" },
+    ]);
+    expect(sorted.map((f) => f.wrong)).toEqual(["Aujourdhui", "je réveille"]);
+  });
+});
+
+describe("which corrected sentence the line shows", () => {
+  const attempt = "Hier, je ne fais rien.";
+  it("the model's, when its fixes are all in it", () => {
+    expect(correctedLine(attempt, "Hier, je n'ai rien fait.", [{ wrong: "ne fais rien", right: "n'ai rien fait" }])).toBe("Hier, je n'ai rien fait.");
+  });
+  it("the fixes applied, when the model forgot to apply them", () => {
+    expect(correctedLine("Je me suis couché en retard.", "Je me suis couché en retard.", [{ wrong: "en retard", right: "tard" }])).toBe("Je me suis couché tard.");
+  });
+  it("the model's, over a fix too narrow to apply cleanly: right French before tidy marks", () => {
+    expect(correctedLine(attempt, "Hier, je n'ai rien fait.", [{ wrong: "je ne fais", right: "je n'ai fait" }])).toBe("Hier, je n'ai rien fait.");
+  });
+  it("their words exactly, with nothing to fix", () => {
+    expect(correctedLine("J'ai faim.", "J'ai très faim.", [])).toBe("J'ai faim.");
   });
 });

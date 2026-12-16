@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addOpened, fixKey, loadOpened, markSegments, OPENED_MAX } from "./marks.ts";
+import { addOpened, askAbout, fixesOf, fixKey, loadOpened, markSegments, OPENED_MAX } from "./marks.ts";
 
 const right = (f: { right: string }) => f.right;
 const wrong = (f: { wrong: string }) => f.wrong;
@@ -66,5 +66,23 @@ describe("opened fixes", () => {
     expect(loadOpened(null)).toEqual([]);
     expect(loadOpened({ getItem: () => "{not json" })).toEqual([]);
     expect(loadOpened({ getItem: () => JSON.stringify(["a", 3, "b"]) })).toEqual(["a", "b"]);
+  });
+});
+
+describe("fixesOf", () => {
+  it("puts what was left out after the fixes, marked on the French it added", () => {
+    const c = { fixes: [{ wrong: "a", right: "b" }], explanation: null, added: [], left: { english: "I was tired.", french: "J'étais fatigué." } };
+    const all = fixesOf(c);
+    expect(all).toHaveLength(2);
+    expect(all[1]).toMatchObject({ right: "J'étais fatigué.", leftOut: "I was tired." });
+    const { segments, unplaced } = markSegments("x b y. J'étais fatigué.", all, (f) => f.right);
+    expect(unplaced).toEqual([]);
+    expect(segments.at(-1)).toEqual({ text: "J'étais fatigué.", fix: 1 });
+    expect(askAbout(all[1]!)).toBe('How would I say "I was tired." in French?');
+  });
+
+  it("is just the fixes on lines without a left-out part, old ones included", () => {
+    expect(fixesOf({ fixes: [], explanation: null, added: [] })).toEqual([]);
+    expect(fixesOf(null)).toEqual([]);
   });
 });

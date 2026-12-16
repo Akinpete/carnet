@@ -7,7 +7,7 @@ import { useNavigate } from "react-router";
 import type { JournalLine } from "../../shared/types.ts";
 import { ApiError } from "../lib/api.ts";
 import { useStartChat } from "../lib/ask.ts";
-import { askAbout, KIND_GROUP, KIND_LABELS, markSegments } from "./marks.ts";
+import { askAbout, fixesOf, KIND_GROUP, KIND_LABELS, markSegments } from "./marks.ts";
 import s from "./FixSheet.module.css";
 
 const DESKTOP = "(min-width: 900px)";
@@ -32,11 +32,11 @@ export function FixSheet({ line, date, index, onIndex, onClose, onUndo, undoing,
   const navigate = useNavigate();
   const startChat = useStartChat();
   const c = line.correction!;
-  const fixes = c.fixes;
+  const fixes = fixesOf(c);
   const total = fixes.length;
   const fix = index === null ? null : fixes[index]!;
   // Lines corrected before each fix had its own why: the line's one explanation stands in.
-  const why = fix ? (fix.why ?? (fixes.some((f) => f.why) ? null : c.explanation)) : null;
+  const why = fix?.leftOut ? null : fix ? (fix.why ?? (c.fixes.some((f) => f.why) ? null : c.explanation)) : null;
   const whyIsLine = !!fix && !fix.why && !!why && total > 1;
 
   // Open once: modal on phones (focus trapped, Escape closes), a panel beside the page on desktop.
@@ -74,7 +74,8 @@ export function FixSheet({ line, date, index, onIndex, onClose, onUndo, undoing,
   const draft = fix ? askAbout(fix) : `Can you explain « ${line.french ?? ""} »?`;
   const ask = () => startChat.mutate({ journalDate: date }, { onSuccess: ({ id }) => navigate(`/ask/${id}`, { state: { draft } }) });
 
-  const wrote = fix && line.attempt ? markSegments(line.attempt, fixes, (f) => f.wrong).segments : [];
+  // What was written, with each fix's wrong words marked (what was left out isn't in it).
+  const wrote = fix && line.attempt ? markSegments(line.attempt, c.fixes, (f) => f.wrong).segments : [];
   const shown = line.mode === "reveal";
 
   return (
@@ -98,13 +99,34 @@ export function FixSheet({ line, date, index, onIndex, onClose, onUndo, undoing,
           <h2 id="fix-heading" ref={heading} tabIndex={-1} className={s.count} aria-live="polite">
             {index === null ? (shown ? "Shown" : "First try") : `Fix ${index + 1} of ${total}`}
           </h2>
-          {fix?.kind ? <span className={`${s.kind} ${GROUP_CLASS[KIND_GROUP[fix.kind]]}`}>{KIND_LABELS[fix.kind]}</span> : null}
+          {fix?.leftOut ? (
+            <span className={`${s.kind} ${s.kindWord}`}>Left out</span>
+          ) : fix?.kind ? (
+            <span className={`${s.kind} ${GROUP_CLASS[KIND_GROUP[fix.kind]]}`}>{KIND_LABELS[fix.kind]}</span>
+          ) : null}
           <button type="button" className={s.close} onClick={onClose} aria-label="Close">
             ×
           </button>
         </div>
 
-        {fix ? (
+        {fix?.leftOut ? (
+          <>
+            <p className={s.label}>You didn't write</p>
+            <p className={s.skipped}>{fix.leftOut}</p>
+            <p className={s.label}>In French</p>
+            <p className={s.line} lang="fr" translate="no">
+              {fix.right}
+            </p>
+            {line.attempt ? (
+              <>
+                <p className={s.label}>You wrote</p>
+                <p className={s.wrote} lang="fr" translate="no">
+                  {line.attempt}
+                </p>
+              </>
+            ) : null}
+          </>
+        ) : fix ? (
           <>
             <p className={s.change}>
               <del className={s.wrong} lang="fr" translate="no">

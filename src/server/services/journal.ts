@@ -8,6 +8,7 @@ import { z } from "zod";
 import { POS, userWords, users, words } from "../../db/schema.sqlite.ts";
 import { stripAccents } from "../../shared/cards.ts";
 import { FIX_KINDS, type JournalCorrection, type JournalFix } from "../../shared/types.ts";
+import { indexOfWords } from "../../shared/words.ts";
 import type { Ctx } from "../ctx.ts";
 import { addDays, todayIn } from "../lib/dates.ts";
 import { enrichMany, itemKey, orNull, type Item } from "./enrich.ts";
@@ -15,11 +16,12 @@ import { NEW_WORD } from "./scheduler.ts";
 
 export const CORRECT_SYSTEM = `You correct one line of an English-speaking beginner's French diary. You get JSON: the English line they meant ("english") and their French attempt ("attempt"). Reply with JSON only:
 
-{"french": ..., "fixes": [{"wrong": ..., "right": ..., "kind": ..., "why": ...}], "explanation": ..., "learn": [{"lemma": ..., "pos": ...}]}
+{"french": ..., "fixes": [{"wrong": ..., "right": ..., "kind": ..., "why": ...}], "explanation": ..., "left": ..., "learn": [{"lemma": ..., "pos": ...}]}
 
-"french": their attempt with only its mistakes fixed. Keep their words and their sentence wherever they are correct French, even if you'd have said it differently. If nothing is wrong, it is exactly their attempt.
-"fixes": each mistake, at most three, in the order they appear: "wrong" is the words copied exactly from the attempt (as short as possible: one to three words), "right" is what replaces them. A missing word is a fix of the word next to it. Empty when nothing is wrong. Never list a change of style or a synonym: only real mistakes. "kind" is one of tense (wrong tense or auxiliary), form (wrong conjugation or word form), agreement, gender, spelling (including accents and apostrophes), word (wrong word or meaning), order (word order), missing (a word left out). "why" is one short sentence to the learner, second person, plain, no exclamation marks: the mechanism behind this fix, in terms of this sentence.
+"french": their attempt with only its mistakes fixed (only what they wrote: never add the parts they left out). Keep their words and their sentence wherever they are correct French, even if you'd have said it differently. If nothing is wrong, it is exactly their attempt.
+"fixes": each mistake, at most three, in the order they appear: "wrong" is the words copied exactly from the attempt (as short as possible: one to three words, but including every word that moves, e.g. "ne fais rien" → "n'ai rien fait"), "right" is what replaces them, copied exactly from your "french": replacing each "wrong" with its "right" in the attempt must give "french". A missing word is a fix of the word next to it. Empty when nothing is wrong. Never list a change of style or a synonym: only real mistakes. "kind" is one of tense (wrong tense or auxiliary), form (wrong conjugation or word form), agreement, gender, spelling (including accents and apostrophes), word (wrong word or meaning), order (word order), missing (a word left out). "why" is one short sentence to the learner, second person, plain, no exclamation marks: the mechanism behind this fix, in terms of this sentence.
 "explanation": null when there are no fixes. Otherwise one or two short sentences to the learner, second person, plain, no exclamation marks, about the most important fix: the mechanism (why the right form is right, in terms of this sentence), not the name of a rule.
+"left": null when the attempt covers all of the English. If a whole clause or sentence of the English is not in the attempt at all (they stopped early or skipped it), {"english": that part of the English, copied exactly, "french": a natural, simple French translation of just that part, fitting after their sentence}. A small word missing inside a sentence they did translate is a fix, not "left".
 "learn": the words this line shows they don't know yet, at most two: a French word they replaced with English or left out, or a word they used with the wrong meaning. Not words that only had a form or spelling mistake. Each as "lemma" (dictionary form; nouns with their article) and "pos" (noun, verb, adj, adv, pron, other). Usually empty.
 Judge meaning first: if the attempt says something different from the English, fix the words that change the meaning.
 If a "focus" is given (the grammar point the learner is practising), check it with particular care, and prefer it for the explanation when it's one of the mistakes.`;
@@ -55,6 +57,10 @@ export const correctReply = z.object({
     .max(6)
     .nullish(),
   explanation: orNull(z.string().max(600)),
+  left: z
+    .object({ english: z.string().trim().min(1).max(600), french: z.string().trim().min(1).max(600) })
+    .nullish()
+    .catch(null),
   learn: learnList,
 });
 
@@ -86,10 +92,54 @@ export function wordsToLearn(raw: readonly unknown[] | null | undefined, attempt
   return out;
 }
 
+/**
+ * The corrected line, built from what was written: each fix's wrong words
+ * replaced by its right ones, in reading order. Built here rather than taken
+ * from the model's "french", which sometimes doesn't apply its own fixes; this
+ * way the line always says exactly what the fixes say, and every mark lands.
+ */
+export function applyFixes(attempt: string, fixes: readonly JournalFix[]): string {
+  let out = "";
+  let cursor = 0;
+  for (const f of fixes) {
+    const at = indexOfWords(attempt, f.wrong, cursor);
+    if (at === -1) continue;
+    out += attempt.slice(cursor, at) + f.right;
+    cursor = at + f.wrong.length;
+  }
+  return (out + attempt.slice(cursor)).replace(/ {2,}/g, " ").trim();
+}
+
+/**
+ * Which sentence the line shows. No fixes: their words exactly. The model's
+ * own sentence when every fix's right words are in it, in order (the marks
+ * land). When it forgot to apply its fixes (it still reads as the attempt):
+ * the fixes applied to the attempt. Otherwise its sentence anyway: correct
+ * French matters more than tidy marks, and a fix it can't place is still
+ * offered after the sentence.
+ */
+export function correctedLine(attempt: string, modelFrench: string, fixes: readonly JournalFix[]): string {
+  if (fixes.length === 0) return attempt;
+  let cursor = 0;
+  const agrees = fixes.every((f) => {
+    const at = f.right ? indexOfWords(modelFrench, f.right, cursor) : cursor;
+    if (at === -1) return false;
+    cursor = at + f.right.length;
+    return true;
+  });
+  if (agrees) return modelFrench;
+  const same = (a: string, b: string) => a.replace(/\s+/g, " ").trim().toLowerCase() === b.replace(/\s+/g, " ").trim().toLowerCase();
+  return same(modelFrench, attempt) ? applyFixes(attempt, fixes) : modelFrench;
+}
+
+/** Fixes in the order their words appear in what was written, so they're numbered as they're read. */
+export function inReadingOrder<T extends JournalFix>(attempt: string, fixes: readonly T[]): T[] {
+  return [...fixes].sort((a, b) => indexOfWords(attempt, a.wrong) - indexOfWords(attempt, b.wrong));
+}
+
 /** Fixes whose wrong words really are in the attempt: those can be struck through in place. */
 export function placeableFixes(attempt: string, fixes: readonly JournalFix[]): JournalFix[] {
-  const a = attempt.toLowerCase();
-  return fixes.filter((f) => f.wrong && f.wrong !== f.right && a.includes(f.wrong.toLowerCase()));
+  return fixes.filter((f) => f.wrong && f.wrong !== f.right && indexOfWords(attempt, f.wrong) !== -1);
 }
 
 function journalAi(ctx: Ctx) {
@@ -110,11 +160,19 @@ export async function correctLine(ctx: Ctx, english: string, attempt: string, fo
     timeoutMs: 15_000,
     noCache: true,
   });
-  const fixes = placeableFixes(attempt, reply.fixes ?? []).map((f) => ({ wrong: f.wrong, right: f.right, kind: f.kind ?? null, why: f.why?.trim() || null }));
+  const fixes = inReadingOrder(attempt, placeableFixes(attempt, reply.fixes ?? [])).map((f) => ({
+    wrong: f.wrong,
+    right: f.right,
+    kind: f.kind ?? null,
+    why: f.why?.trim() || null,
+  }));
+  const corrected = correctedLine(attempt, reply.french, fixes);
+  // What they left out ends the line, so the learner sees the whole meaning in French.
+  const left = reply.left && !corrected.includes(reply.left.french) ? reply.left : null;
   return {
-    // No fix we can show means nothing to correct: keep their words exactly.
-    french: fixes.length === 0 ? attempt : reply.french,
+    french: left ? `${corrected} ${left.french}` : corrected,
     fixes,
+    left,
     explanation: fixes.length === 0 ? null : reply.explanation?.trim() || null,
     learn: wordsToLearn(reply.learn, attempt),
   };
