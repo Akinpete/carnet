@@ -9,7 +9,7 @@ export default defineConfig({
     cloudflareTest(async () => ({
       config: true,
       miniflare: {
-        bindings: { TEST_MIGRATIONS: await readD1Migrations("./migrations/sqlite") },
+        bindings: { TEST_MIGRATIONS: await readD1Migrations("./migrations/sqlite"), SIGNUP: "open" },
       },
     })),
   ],

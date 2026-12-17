@@ -97,4 +97,6 @@ export type Ctx = {
 export type Config = {
   /** scrypt N. Lower on the Workers free plan (10 ms CPU limit); see BACKEND.md, Auth. */
   passwordCost: number;
+  /** Whether new accounts can be made (SIGNUP = "closed" turns it off; sign-in still works). */
+  signupOpen: boolean;
 };

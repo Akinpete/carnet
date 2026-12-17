@@ -58,6 +58,7 @@ export const auth = new Hono<AppEnv>()
   .use("/login", rateLimitByIp("auth", 10, 3600))
   .post("/signup", validate("json", signupBody), async (c) => {
     const { db, kv, config } = c.var.ctx;
+    if (!config.signupOpen) throw new AppError(403, "signup_closed", "Carnet isn't taking new accounts right now.");
     const { email, password, timezone } = c.req.valid("json");
     const row = {
       id: newId("usr"),

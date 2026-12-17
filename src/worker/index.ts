@@ -87,7 +87,7 @@ export function cloudflareCtx(env: Env, ec: ExecutionContext): Ctx {
     clips: tatoebaClips(),
     defer: (task) => ec.waitUntil(task().catch((err) => console.error("deferred task failed", err))),
     clientIp: (req) => req.headers.get("cf-connecting-ip"),
-    config: { passwordCost: parseCost(env.PASSWORD_HASH_COST) },
+    config: { passwordCost: parseCost(env.PASSWORD_HASH_COST), signupOpen: env.SIGNUP !== "closed" },
   };
 }
 

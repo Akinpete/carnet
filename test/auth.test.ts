@@ -145,3 +145,31 @@ describe("auth", () => {
     expect(await missing.json()).toMatchObject({ error: { code: "not_found" } });
   });
 });
+
+describe("closed signup", () => {
+  it("refuses new accounts but still signs existing ones in", async () => {
+    const { createExecutionContext, env } = await import("cloudflare:test");
+    const { app } = await import("../src/server/app.ts");
+    const { cloudflareCtx } = await import("../src/worker/index.ts");
+    const email = `closed-${crypto.randomUUID()}@example.com`;
+    const send = async (path: string, open: boolean, ip: string) => {
+      const ec = createExecutionContext();
+      const real = cloudflareCtx(env, ec);
+      const ctx = { ...real, config: { ...real.config, signupOpen: open } };
+      return app.fetch(
+        new Request(`https://carnet.test/api/auth/${path}`, {
+          method: "POST",
+          headers: { "content-type": "application/json", "cf-connecting-ip": ip },
+          body: JSON.stringify({ email, password: "un mot de passe" }),
+        }),
+        { ctx },
+        ec,
+      );
+    };
+    expect((await send("signup", true, "203.0.113.201")).status).toBe(201);
+    const refused = await send("signup", false, "203.0.113.202");
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ error: { code: "signup_closed" } });
+    expect((await send("login", false, "203.0.113.203")).status).toBe(200);
+  });
+});

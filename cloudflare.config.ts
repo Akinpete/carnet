@@ -23,6 +23,8 @@ export default defineConfig({
       // scrypt N. 4096 (~7 ms CPU) fits the Workers free plan's 10 ms limit.
       // On Workers Paid, raise it to 16384: users are re-hashed on next login.
       PASSWORD_HASH_COST: bindings.text("4096"),
+      // "closed" stops new accounts (owner, 2026-12-16); "open" lets them in again. Tests run open.
+      SIGNUP: bindings.text("closed"),
 
       // Models, through an OpenAI-compatible gateway. Secrets are set with
       // `cf secret put` (production) or .dev.vars (local); when they're
