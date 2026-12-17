@@ -152,10 +152,10 @@ describe("closed signup", () => {
     const { app } = await import("../src/server/app.ts");
     const { cloudflareCtx } = await import("../src/worker/index.ts");
     const email = `closed-${crypto.randomUUID()}@example.com`;
-    const send = async (path: string, open: boolean, ip: string) => {
+    const send = async (path: string, open: boolean, ip: string, allow: string[] = []) => {
       const ec = createExecutionContext();
       const real = cloudflareCtx(env, ec);
-      const ctx = { ...real, config: { ...real.config, signupOpen: open } };
+      const ctx = { ...real, config: { ...real.config, signupOpen: open, signupAllowlist: new Set(allow) } };
       return app.fetch(
         new Request(`https://carnet.test/api/auth/${path}`, {
           method: "POST",
@@ -171,5 +171,28 @@ describe("closed signup", () => {
     expect(refused.status).toBe(403);
     expect(await refused.json()).toMatchObject({ error: { code: "signup_closed" } });
     expect((await send("login", false, "203.0.113.203")).status).toBe(200);
+  });
+
+  it("lets an allowlisted email sign up while closed, whatever its case", async () => {
+    const { createExecutionContext, env } = await import("cloudflare:test");
+    const { app } = await import("../src/server/app.ts");
+    const { cloudflareCtx, parseAllowlist } = await import("../src/worker/index.ts");
+    const allowed = `friend-${crypto.randomUUID()}@example.com`;
+    const send = async (email: string, ip: string) => {
+      const ec = createExecutionContext();
+      const real = cloudflareCtx(env, ec);
+      const ctx = { ...real, config: { ...real.config, signupOpen: false, signupAllowlist: parseAllowlist(` other@example.com,\n${allowed.toUpperCase()} `) } };
+      return app.fetch(
+        new Request("https://carnet.test/api/auth/signup", {
+          method: "POST",
+          headers: { "content-type": "application/json", "cf-connecting-ip": ip },
+          body: JSON.stringify({ email, password: "un mot de passe" }),
+        }),
+        { ctx },
+        ec,
+      );
+    };
+    expect((await send(` ${allowed.replace("friend", "Friend")} `, "203.0.113.211")).status).toBe(201);
+    expect((await send(`stranger-${crypto.randomUUID()}@example.com`, "203.0.113.212")).status).toBe(403);
   });
 });

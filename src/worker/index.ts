@@ -70,6 +70,11 @@ function journalAiFrom(env: Env, fallback: Ai | null): Ai | null {
   });
 }
 
+/** "a@x.com, b@y.com" (commas, spaces or new lines) → a set of lowercase emails. */
+export function parseAllowlist(raw: string | undefined): ReadonlySet<string> {
+  return new Set((raw ?? "").split(/[\s,;]+/).map((e) => e.trim().toLowerCase()).filter(Boolean));
+}
+
 export function cloudflareCtx(env: Env, ec: ExecutionContext): Ctx {
   const db = drizzle(env.DB, { schema });
   // D1 has no interactive transactions; a batch is atomic.
@@ -87,7 +92,11 @@ export function cloudflareCtx(env: Env, ec: ExecutionContext): Ctx {
     clips: tatoebaClips(),
     defer: (task) => ec.waitUntil(task().catch((err) => console.error("deferred task failed", err))),
     clientIp: (req) => req.headers.get("cf-connecting-ip"),
-    config: { passwordCost: parseCost(env.PASSWORD_HASH_COST), signupOpen: env.SIGNUP !== "closed" },
+    config: {
+      passwordCost: parseCost(env.PASSWORD_HASH_COST),
+      signupOpen: env.SIGNUP !== "closed",
+      signupAllowlist: parseAllowlist(env.SIGNUP_ALLOWLIST),
+    },
   };
 }
 

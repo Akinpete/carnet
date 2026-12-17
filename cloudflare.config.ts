@@ -25,6 +25,8 @@ export default defineConfig({
       PASSWORD_HASH_COST: bindings.text("4096"),
       // "closed" stops new accounts (owner, 2026-12-16); "open" lets them in again. Tests run open.
       SIGNUP: bindings.text("closed"),
+      // Emails that can still sign up while it's closed: a secret, so addresses stay out of the repo.
+      SIGNUP_ALLOWLIST: bindings.secret(),
 
       // Models, through an OpenAI-compatible gateway. Secrets are set with
       // `cf secret put` (production) or .dev.vars (local); when they're
